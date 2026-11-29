@@ -14,6 +14,28 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
+  <style>
+    .account-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 0 14px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.04);
+      font-size: 13px;
+    }
+    .account-bar .account-status {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .account-bar .admin-link-btn { flex-shrink: 0; }
+  </style>
   <style>
     :root {
       --bg-page: #fff9fa;
@@ -837,26 +859,6 @@
       color: var(--pink-deep);
       flex-shrink: 0;
     }
-
-    .unread-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 19px;
-      height: 19px;
-      padding: 0 6px;
-      border-radius: 999px;
-      background: #e56f8e;
-      color: #fff;
-      font-size: 10.5px;
-      line-height: 1;
-      font-weight: 800;
-      white-space: nowrap;
-      flex-shrink: 0;
-      box-shadow: 0 2px 6px rgba(207, 107, 137, .18);
-    }
-    .thread-unread-badge { margin-left: 5px; }
-    .channel-unread-badge { margin-left: 8px; vertical-align: middle; }
 
     .thread-item.active .thread-count {
       background: #fff6da;
@@ -1910,6 +1912,11 @@
       <h1 class="gate-title">Eunyo Archive</h1>
       <p class="gate-subtitle">역극 및 대화 아카이브</p>
 
+      <div class="account-bar" id="accountBar">
+        <span class="account-status" id="accountStatusText">로그인하지 않음</span>
+        <button type="button" id="accountOpenBtn" class="admin-link-btn"><span>로그인 / 가입</span></button>
+      </div>
+
       <form id="channelLoginForm">
         <div class="field-group">
           <label class="field-label" for="channelPasswordInput">채널 비밀번호</label>
@@ -2481,9 +2488,6 @@
         await idbPutChannel(channel);
       } catch (_) {}
       await pushChannelToFirestore(channel);
-      if (!document.getElementById("view-admin")?.classList.contains("hidden")) {
-        renderAdminChannels();
-      }
       return channel;
     }
 
@@ -3523,7 +3527,8 @@
         token: fcmToken || "",
         displayMode: prefs.displayMode,
         showBadge: Boolean(prefs.showBadge),
-        silentMode: Boolean(prefs.silentMode)
+        silentMode: Boolean(prefs.silentMode),
+        ...(state.currentUser ? { uid: state.currentUser.uid } : {})
       };
 
       await setLocalMeta("pushDeviceId", record.id);
@@ -4401,85 +4406,6 @@
       }
     }
 
-    // 새 글 확인 상태: 메시지 작성 시각이 아닌 메시지 고유 ID로 읽음 여부를 판별합니다.
-    const UNREAD_READ_STATE_KEY = "eunyo_archive_thread_read_v2";
-
-    function getUnreadReadState() {
-      try {
-        const parsed = JSON.parse(localStorage.getItem(UNREAD_READ_STATE_KEY) || "{}");
-        return parsed && typeof parsed === "object" ? parsed : {};
-      } catch (_) {
-        return {};
-      }
-    }
-
-    function getUnreadMessageKey(msg, index) {
-      if (msg && msg.id != null && String(msg.id)) return `id:${String(msg.id)}`;
-      // 일부 오래된 가져오기 데이터에 id가 없을 때를 위한 안정적인 대체 키
-      return `fallback:${index}:${String(msg?.createdAt || "")}:${String(msg?.speaker || "")}:${String(msg?.text || "")}:${JSON.stringify(msg?.images || [])}`;
-    }
-
-    function getReadMessageIdSet(channel, thread) {
-      const readState = getUnreadReadState();
-      const saved = readState?.[channel.id]?.[thread.id];
-
-      if (Array.isArray(saved)) return new Set(saved.map(String));
-
-      // 이전 버전의 시간 기준 읽음 기록이 남아 있다면 해당 시각까지의 메시지를 읽은 것으로 변환
-      if (typeof saved === "string" && saved) {
-        const cutoff = new Date(saved).getTime();
-        if (Number.isFinite(cutoff)) {
-          const ids = (thread.messages || [])
-            .map((msg, index) => ({ msg, index }))
-            .filter(({ msg }) => {
-              const time = new Date(msg?.createdAt || 0).getTime();
-              return Number.isFinite(time) && time <= cutoff;
-            })
-            .map(({ msg, index }) => getUnreadMessageKey(msg, index));
-          return new Set(ids);
-        }
-      }
-      return new Set();
-    }
-
-    function initializeChannelReadBaseline(channel) {
-      if (!channel) return;
-      const readState = getUnreadReadState();
-      if (Object.prototype.hasOwnProperty.call(readState, channel.id)) return;
-
-      const channelState = {};
-      (channel.threads || []).forEach((thread) => {
-        channelState[thread.id] = (thread.messages || [])
-          .map((msg, index) => getUnreadMessageKey(msg, index));
-      });
-      readState[channel.id] = channelState;
-      try { localStorage.setItem(UNREAD_READ_STATE_KEY, JSON.stringify(readState)); } catch (_) {}
-    }
-
-    function getThreadUnreadCount(channel, thread) {
-      const readIds = getReadMessageIdSet(channel, thread);
-      return (thread.messages || []).reduce((count, msg, index) => {
-        return count + (readIds.has(getUnreadMessageKey(msg, index)) ? 0 : 1);
-      }, 0);
-    }
-
-    function getChannelUnreadCount(channel) {
-      return (channel.threads || []).reduce(
-        (sum, thread) => sum + getThreadUnreadCount(channel, thread), 0
-      );
-    }
-
-    function markThreadAsRead(channel, thread) {
-      if (!channel || !thread) return;
-      const readState = getUnreadReadState();
-      if (!readState[channel.id] || typeof readState[channel.id] !== "object") {
-        readState[channel.id] = {};
-      }
-      readState[channel.id][thread.id] = (thread.messages || [])
-        .map((msg, index) => getUnreadMessageKey(msg, index));
-      try { localStorage.setItem(UNREAD_READ_STATE_KEY, JSON.stringify(readState)); } catch (_) {}
-    }
-
     function renderAdminChannels() {
       const listEl = document.getElementById("adminChannelList");
       listEl.innerHTML = "";
@@ -4490,7 +4416,6 @@
       }
 
       state.channels.forEach((ch) => {
-        initializeChannelReadBaseline(ch);
         const card = document.createElement("div");
         card.className = "channel-card";
 
@@ -4511,14 +4436,6 @@
         const title = document.createElement("div");
         title.className = "channel-title";
         title.textContent = ch.title;
-        const channelUnread = getChannelUnreadCount(ch);
-        if (channelUnread > 0) {
-          const unreadBadge = document.createElement("span");
-          unreadBadge.className = "unread-badge channel-unread-badge";
-          unreadBadge.textContent = `${channelUnread}`;
-          unreadBadge.title = `확인하지 않은 새 글 ${channelUnread}개`;
-          title.appendChild(unreadBadge);
-        }
 
         const totalMsgs = ch.threads.reduce((acc, t) => acc + t.messages.length, 0);
         const sub = document.createElement("div");
@@ -4616,7 +4533,6 @@
       const ch = state.channels.find((c) => c.id === channelId);
       if (!ch) return;
 
-      initializeChannelReadBaseline(ch);
       state.activeChannelId = ch.id;
       state.activeThreadId = ch.threads[0]?.id || null;
       state.viewPerspective = "A";
@@ -4691,14 +4607,6 @@
         count.textContent = `${th.messages.length}`;
 
         top.appendChild(title);
-        const unreadCount = getThreadUnreadCount(ch, th);
-        if (unreadCount > 0) {
-          const unreadBadge = document.createElement("span");
-          unreadBadge.className = "unread-badge thread-unread-badge";
-          unreadBadge.textContent = `${unreadCount}`;
-          unreadBadge.title = `확인하지 않은 새 글 ${unreadCount}개`;
-          top.appendChild(unreadBadge);
-        }
         top.appendChild(count);
 
         const lastMsg = th.messages[th.messages.length - 1];
@@ -4789,9 +4697,6 @@
         scrollEl.innerHTML = `<div class="empty-state">왼쪽에서 타래를 선택하거나 새 타래를 만들어 대화를 시작하세요.</div>`;
         return;
       }
-
-      markThreadAsRead(ch, th);
-      renderThreadList();
 
       let lastDay = "";
       th.messages.forEach((msg) => {
@@ -5707,6 +5612,7 @@
         errEl.textContent = "";
         document.getElementById("channelPasswordInput").value = "";
         enterChannel(matched.id);
+        linkAccountToChannel(pw);
       });
 
       function parseFirebaseConfigInput(rawText) {
@@ -6244,6 +6150,189 @@
       } catch (_) {}
     });
 
+    // =========================================================================
+    // 2C. 계정(로그인) 모듈 - Firebase Authentication (이메일/비밀번호)
+    // =========================================================================
+    const FUNCTIONS_REGION = "asia-northeast3";
+    const ADMIN_ACCOUNT_UID = "xBJCsfpgh4RcUfhzwqbXfexTlxF2";
+    state.currentUser = null;
+    let accountAuth = null;
+    let accountFunctions = null;
+
+    function getAccountApp() {
+      const cfg = state.firebaseConfig;
+      if (!cfg || !cfg.projectId || !window.firebase) return null;
+      const appName = `eunyo-app-${cfg.projectId}`;
+      return firebase.apps.find((a) => a.name === appName) || firebase.apps[0] || null;
+    }
+
+    function updateAccountBar() {
+      const statusEl = document.getElementById("accountStatusText");
+      const btnLabel = document.querySelector("#accountOpenBtn span");
+      if (!statusEl || !btnLabel) return;
+      const user = state.currentUser;
+      if (user) {
+        const isAdminAcc = user.uid === ADMIN_ACCOUNT_UID;
+        statusEl.textContent = `${user.email || "로그인됨"}${isAdminAcc ? " (관리자)" : ""}`;
+        btnLabel.textContent = "계정";
+      } else {
+        statusEl.textContent = "로그인하지 않음";
+        btnLabel.textContent = "로그인 / 가입";
+      }
+    }
+
+    async function syncPushDeviceUid(user) {
+      if (!isFirebaseReady()) return;
+      const deviceId = await getMeta("pushDeviceId", null);
+      if (!deviceId) return;
+      const ref = fsDb.collection(getPushDeviceCollectionName()).doc(String(deviceId));
+      const snap = await ref.get();
+      if (!snap.exists) return;
+      const currentUid = snap.get("uid") || "";
+      if (user) {
+        if (currentUid === user.uid) return;
+        await ref.set({ uid: user.uid, updatedAt: new Date().toISOString() }, { merge: true });
+      } else {
+        if (!currentUid) return;
+        await ref.set({ uid: firebase.firestore.FieldValue.delete(), updatedAt: new Date().toISOString() }, { merge: true });
+      }
+    }
+
+    function initAccountAuth() {
+      if (accountAuth) return;
+      const app = getAccountApp();
+      if (!app || typeof app.auth !== "function") return;
+      accountAuth = app.auth();
+      accountFunctions = typeof app.functions === "function" ? app.functions(FUNCTIONS_REGION) : null;
+      accountAuth.onAuthStateChanged((user) => {
+        state.currentUser = user || null;
+        updateAccountBar();
+        syncPushDeviceUid(user).catch((err) => console.warn("푸시 기기 계정 연결 실패:", err));
+      });
+    }
+
+    function accountErrorText(err) {
+      const code = String((err && err.code) || "");
+      const map = {
+        "auth/invalid-email": "이메일 형식이 올바르지 않습니다.",
+        "auth/missing-password": "비밀번호를 입력해 주세요.",
+        "auth/user-not-found": "이메일 또는 비밀번호가 올바르지 않습니다.",
+        "auth/wrong-password": "이메일 또는 비밀번호가 올바르지 않습니다.",
+        "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다.",
+        "auth/email-already-in-use": "이미 가입된 이메일입니다.",
+        "auth/weak-password": "비밀번호는 6자 이상이어야 합니다.",
+        "auth/too-many-requests": "시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+        "auth/network-request-failed": "네트워크 연결을 확인해 주세요.",
+        "auth/operation-not-allowed": "Firebase에서 이메일/비밀번호 로그인이 켜져 있지 않습니다."
+      };
+      return map[code] || `오류가 발생했습니다. (${code || (err && err.message) || err})`;
+    }
+
+    function openAccountModal() {
+      if (!accountAuth) initAccountAuth();
+      if (!accountAuth) {
+        openModal({
+          title: "계정",
+          bodyHtml: `<p class="panel-desc">Firebase에 연결되지 않아 로그인을 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.</p>`,
+          footerButtons: [{ label: "닫기", className: "btn-ghost", onClick: closeModal }]
+        });
+        return;
+      }
+
+      const user = state.currentUser;
+      if (user) {
+        const isAdminAcc = user.uid === ADMIN_ACCOUNT_UID;
+        openModal({
+          title: "계정",
+          bodyHtml: `
+            <p class="panel-desc" style="margin-bottom:6px;">로그인 중인 계정</p>
+            <p style="font-weight:700;word-break:break-all;">${escapeHtml(user.email || "")}${isAdminAcc ? " (관리자 계정)" : ""}</p>
+            <p class="panel-desc" style="margin-top:10px;">채널 비밀번호로 채널에 입장하면 이 계정이 해당 채널에 자동으로 연결됩니다.</p>
+          `,
+          footerButtons: [
+            { label: "닫기", className: "btn-ghost", onClick: closeModal },
+            {
+              label: "로그아웃",
+              className: "btn-butter",
+              onClick: async () => {
+                try { await accountAuth.signOut(); } catch (_) {}
+                closeModal();
+              }
+            }
+          ]
+        });
+        return;
+      }
+
+      openModal({
+        title: "계정 로그인 / 가입",
+        bodyHtml: `
+          <div class="field-group">
+            <label class="field-label" for="accountEmailInput">이메일</label>
+            <input id="accountEmailInput" type="email" class="input-box" autocomplete="email" placeholder="이메일 주소" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="accountPasswordInput">비밀번호 (6자 이상)</label>
+            <input id="accountPasswordInput" type="password" class="input-box" autocomplete="current-password" placeholder="비밀번호" />
+          </div>
+          <div id="accountErrMsg" class="error-msg"></div>
+        `,
+        footerButtons: [
+          { label: "취소", className: "btn-ghost", onClick: closeModal },
+          { label: "회원가입", className: "btn-ghost", onClick: () => submitAccountForm("signup") },
+          { label: "로그인", className: "btn-butter", onClick: () => submitAccountForm("login") }
+        ]
+      });
+
+      setTimeout(() => {
+        const emailInp = document.getElementById("accountEmailInput");
+        const pwInp = document.getElementById("accountPasswordInput");
+        if (emailInp) emailInp.focus();
+        if (pwInp) {
+          pwInp.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submitAccountForm("login");
+            }
+          });
+        }
+      }, 40);
+    }
+
+    async function submitAccountForm(mode) {
+      const errEl = document.getElementById("accountErrMsg");
+      const email = (document.getElementById("accountEmailInput")?.value || "").trim();
+      const pw = document.getElementById("accountPasswordInput")?.value || "";
+      if (errEl) errEl.textContent = "";
+      if (!email || !pw) {
+        if (errEl) errEl.textContent = "이메일과 비밀번호를 입력해 주세요.";
+        return;
+      }
+      try {
+        if (mode === "signup") {
+          await accountAuth.createUserWithEmailAndPassword(email, pw);
+        } else {
+          await accountAuth.signInWithEmailAndPassword(email, pw);
+        }
+        closeModal();
+      } catch (err) {
+        if (errEl) errEl.textContent = accountErrorText(err);
+      }
+    }
+
+    // 채널 비밀번호로 입장에 성공했을 때, 로그인 중이면 그 계정을 채널에 연결
+    async function linkAccountToChannel(channelPassword) {
+      if (!state.currentUser || !accountFunctions) return;
+      if (state.currentUser.uid === ADMIN_ACCOUNT_UID) return;
+      try {
+        await accountFunctions.httpsCallable("linkChannel")({ password: channelPassword });
+      } catch (err) {
+        console.warn("채널 계정 연결 실패:", err);
+      }
+    }
+
+    document.getElementById("accountOpenBtn").addEventListener("click", openAccountModal);
+
     async function init() {
       bindEvents();
       try {
@@ -6269,6 +6358,7 @@
         state.firebaseCollection = savedFbCol || DEFAULT_FIREBASE_COLLECTION;
         if (state.firebaseConfig) {
           initAndSubscribeFirestore();
+          initAccountAuth();
           pullAdminPasswordFromFirestore().then((remotePw) => {
             if (remotePw && !memoryMeta.adminPassword) {
               state.adminPassword = remotePw;
