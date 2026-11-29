@@ -15,7 +15,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
   <style>
     .account-bar {
       display: flex;
@@ -6157,7 +6156,6 @@
     const ADMIN_ACCOUNT_UID = "xBJCsfpgh4RcUfhzwqbXfexTlxF2";
     state.currentUser = null;
     let accountAuth = null;
-    let accountFunctions = null;
 
     function getAccountApp() {
       const cfg = state.firebaseConfig;
@@ -6203,7 +6201,6 @@
       const app = getAccountApp();
       if (!app || typeof app.auth !== "function") return;
       accountAuth = app.auth();
-      accountFunctions = typeof app.functions === "function" ? app.functions(FUNCTIONS_REGION) : null;
       accountAuth.onAuthStateChanged((user) => {
         state.currentUser = user || null;
         updateAccountBar();
@@ -6321,11 +6318,29 @@
     }
 
     // 채널 비밀번호로 입장에 성공했을 때, 로그인 중이면 그 계정을 채널에 연결
+    // (Functions SDK 대신 직접 호출: SDK가 Messaging 서비스 워커를 자동으로 찾다가 실패하는 문제를 피함)
+    async function callLinkChannel(channelPassword) {
+      const cfg = state.firebaseConfig;
+      const token = await state.currentUser.getIdToken();
+      const url = `https://${FUNCTIONS_REGION}-${cfg.projectId}.cloudfunctions.net/linkChannel`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify({ data: { password: channelPassword } })
+      });
+      let json = null;
+      try { json = await res.json(); } catch (_) {}
+      if (!res.ok || !json || json.error) {
+        throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
+      }
+      return json.result;
+    }
+
     async function linkAccountToChannel(channelPassword) {
-      if (!state.currentUser || !accountFunctions) return;
+      if (!state.currentUser || !state.firebaseConfig) return;
       if (state.currentUser.uid === ADMIN_ACCOUNT_UID) return;
       try {
-        await accountFunctions.httpsCallable("linkChannel")({ password: channelPassword });
+        await callLinkChannel(channelPassword);
       } catch (err) {
         console.warn("채널 계정 연결 실패:", err);
       }
