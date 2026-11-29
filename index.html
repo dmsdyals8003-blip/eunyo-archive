@@ -2694,9 +2694,15 @@
                 }
               }
             }
+            // 서버 기준 정리: 서버가 확인해 준 스냅샷에 없는 낡은 로컬 채널은 목록에서 뺀다.
+            // (방금 만든 채널은 저장이 끝나기 전일 수 있어 5분간 유지, 오프라인/미확정 스냅샷에서는 정리하지 않음)
+            const serverConfirmed = !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
             for (const [lid, lCh] of localById.entries()) {
               if (recentlyDeletedChannelIds.has(lid)) continue;
               if (!remoteById.has(lid)) {
+                const createdMs = new Date(lCh && lCh.createdAt).getTime();
+                const isFresh = Number.isFinite(createdMs) && (Date.now() - createdMs) < 5 * 60 * 1000;
+                if (serverConfirmed && !isFresh) continue;
                 remoteById.set(lid, lCh);
               }
             }
