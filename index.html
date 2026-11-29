@@ -5315,7 +5315,7 @@
           </div>
           <div class="field-group">
             <label class="field-label" for="editChPw">채널 접속 비밀번호</label>
-            <input id="editChPw" type="text" class="input-box" value="${escapeHtml(ch.password)}" />
+            <input id="editChPw" type="text" class="input-box" value="${escapeHtml(ch.password)}" ${state.isAdminAuthenticated ? "" : "readonly"} />
           </div>
           ${state.isAdminAuthenticated ? `<div class="field-group">
             <label class="field-label" for="editAdminSpeakerSel">관리자 캐릭터 지정 (해당 캐릭터 메시지는 일반 사용자 수정/삭제 불가)</label>
@@ -6418,17 +6418,16 @@
       if (!isFirebaseReady()) return;
       const deviceId = await getMeta("pushDeviceId", null);
       if (!deviceId) return;
+      const wanted = user ? user.uid : "";
+      const lastSynced = await getMeta("pushDeviceUidSynced", "");
+      if (lastSynced === wanted) return;
       const ref = fsDb.collection(getPushDeviceCollectionName()).doc(String(deviceId));
-      const snap = await ref.get();
-      if (!snap.exists) return;
-      const currentUid = snap.get("uid") || "";
-      if (user) {
-        if (currentUid === user.uid) return;
-        await ref.set({ uid: user.uid, updatedAt: new Date().toISOString() }, { merge: true });
-      } else {
-        if (!currentUid) return;
-        await ref.set({ uid: firebase.firestore.FieldValue.delete(), updatedAt: new Date().toISOString() }, { merge: true });
-      }
+      // update()는 문서가 없으면 실패하므로, 알림을 켠 적 없는 기기에 빈 문서를 만들지 않는다.
+      await ref.update({
+        uid: user ? user.uid : firebase.firestore.FieldValue.delete(),
+        updatedAt: new Date().toISOString()
+      });
+      await setLocalMeta("pushDeviceUidSynced", wanted);
     }
 
     async function signOutAccount() {
