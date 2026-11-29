@@ -2490,7 +2490,35 @@
       return memoryChannels;
     }
 
+    // 이 기기에서 방금 저장한(또는 저장 중인) 채널: 서버 반영 전까지만 로컬 내용을 우선한다
+    const localSaveState = new Map();
+    function markLocalSaveStart(id) {
+      const st = localSaveState.get(String(id)) || { inflight: 0, at: 0 };
+      st.inflight += 1;
+      st.at = Date.now();
+      localSaveState.set(String(id), st);
+    }
+    function markLocalSaveEnd(id) {
+      const st = localSaveState.get(String(id));
+      if (!st) return;
+      st.inflight = Math.max(0, st.inflight - 1);
+      st.at = Date.now();
+    }
+    function hasRecentLocalSave(id) {
+      const st = localSaveState.get(String(id));
+      return Boolean(st && (st.inflight > 0 || Date.now() - st.at < 20000));
+    }
+
     async function saveChannel(channel) {
+      markLocalSaveStart(channel.id);
+      try {
+        return await saveChannelInner(channel);
+      } finally {
+        markLocalSaveEnd(channel.id);
+      }
+    }
+
+    async function saveChannelInner(channel) {
       recentlyDeletedChannelIds.delete(String(channel.id));
       const idx = memoryChannels.findIndex((c) => c.id === channel.id);
       if (idx >= 0) memoryChannels[idx] = channel;
@@ -2865,7 +2893,9 @@
                 const localCh = localById.get(rid);
                 const localMsgCnt = (localCh?.threads || []).reduce((s, t) => s + (t.messages?.length || 0), 0);
                 const remoteMsgCnt = (mergedCh?.threads || []).reduce((s, t) => s + (t.messages?.length || 0), 0);
-                if (localCh && localMsgCnt > remoteMsgCnt) {
+                // 이 기기에서 방금 저장한 경우에만 로컬을 우선한다. 그 외에는 서버 내용이 기준이다.
+                // (다른 기기에서 삭제·수정한 내용이 예전 로컬 복사본에 가려지지 않도록)
+                if (localCh && localMsgCnt > remoteMsgCnt && hasRecentLocalSave(rid)) {
                   remoteById.set(rid, localCh);
                 } else {
                   remoteById.set(rid, mergedCh);
