@@ -4401,8 +4401,8 @@
       }
     }
 
-    // 새 글 확인 상태: 브라우저별로 저장하여 관리자와 초대 유저가 각자 읽음 상태를 유지합니다.
-    const UNREAD_READ_STATE_KEY = "eunyo_archive_thread_read_v1";
+    // 새 글 확인 상태: 메시지 작성 시각이 아닌 메시지 고유 ID로 읽음 여부를 판별합니다.
+    const UNREAD_READ_STATE_KEY = "eunyo_archive_thread_read_v2";
 
     function getUnreadReadState() {
       try {
@@ -4413,32 +4413,54 @@
       }
     }
 
+    function getUnreadMessageKey(msg, index) {
+      if (msg && msg.id != null && String(msg.id)) return `id:${String(msg.id)}`;
+      // 일부 오래된 가져오기 데이터에 id가 없을 때를 위한 안정적인 대체 키
+      return `fallback:${index}:${String(msg?.createdAt || "")}:${String(msg?.speaker || "")}:${String(msg?.text || "")}:${JSON.stringify(msg?.images || [])}`;
+    }
+
+    function getReadMessageIdSet(channel, thread) {
+      const readState = getUnreadReadState();
+      const saved = readState?.[channel.id]?.[thread.id];
+
+      if (Array.isArray(saved)) return new Set(saved.map(String));
+
+      // 이전 버전의 시간 기준 읽음 기록이 남아 있다면 해당 시각까지의 메시지를 읽은 것으로 변환
+      if (typeof saved === "string" && saved) {
+        const cutoff = new Date(saved).getTime();
+        if (Number.isFinite(cutoff)) {
+          const ids = (thread.messages || [])
+            .map((msg, index) => ({ msg, index }))
+            .filter(({ msg }) => {
+              const time = new Date(msg?.createdAt || 0).getTime();
+              return Number.isFinite(time) && time <= cutoff;
+            })
+            .map(({ msg, index }) => getUnreadMessageKey(msg, index));
+          return new Set(ids);
+        }
+      }
+      return new Set();
+    }
+
     function initializeChannelReadBaseline(channel) {
       if (!channel) return;
       const readState = getUnreadReadState();
       if (Object.prototype.hasOwnProperty.call(readState, channel.id)) return;
+
       const channelState = {};
       (channel.threads || []).forEach((thread) => {
-        const latest = (thread.messages || []).reduce((newest, msg) => {
-          const time = new Date(msg.createdAt || 0).getTime();
-          return Number.isFinite(time) && time > newest.time
-            ? { time, value: msg.createdAt }
-            : newest;
-        }, { time: 0, value: "" });
-        if (latest.value) channelState[thread.id] = latest.value;
+        channelState[thread.id] = (thread.messages || [])
+          .map((msg, index) => getUnreadMessageKey(msg, index));
       });
       readState[channel.id] = channelState;
       try { localStorage.setItem(UNREAD_READ_STATE_KEY, JSON.stringify(readState)); } catch (_) {}
     }
 
     function getThreadUnreadCount(channel, thread) {
-      const lastReadAt = getUnreadReadState()?.[channel.id]?.[thread.id] || "";
-      const readTime = lastReadAt ? new Date(lastReadAt).getTime() : 0;
-      if (!readTime) return (thread.messages || []).length;
-      return (thread.messages || []).filter((msg) => {
-        const created = new Date(msg.createdAt || 0).getTime();
-        return Number.isFinite(created) && created > readTime;
-      }).length;
+      const readIds = getReadMessageIdSet(channel, thread);
+      return (thread.messages || []).reduce((count, msg, index) => {
+        return count + (readIds.has(getUnreadMessageKey(msg, index)) ? 0 : 1);
+      }, 0);
     }
 
     function getChannelUnreadCount(channel) {
@@ -4449,17 +4471,12 @@
 
     function markThreadAsRead(channel, thread) {
       if (!channel || !thread) return;
-      const latest = (thread.messages || []).reduce((newest, msg) => {
-        const time = new Date(msg.createdAt || 0).getTime();
-        return Number.isFinite(time) && time > newest.time
-          ? { time, value: msg.createdAt }
-          : newest;
-      }, { time: 0, value: "" });
-      if (!latest.value) return;
       const readState = getUnreadReadState();
-      if (!readState[channel.id]) readState[channel.id] = {};
-      if (readState[channel.id][thread.id] === latest.value) return;
-      readState[channel.id][thread.id] = latest.value;
+      if (!readState[channel.id] || typeof readState[channel.id] !== "object") {
+        readState[channel.id] = {};
+      }
+      readState[channel.id][thread.id] = (thread.messages || [])
+        .map((msg, index) => getUnreadMessageKey(msg, index));
       try { localStorage.setItem(UNREAD_READ_STATE_KEY, JSON.stringify(readState)); } catch (_) {}
     }
 
