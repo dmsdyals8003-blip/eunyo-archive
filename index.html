@@ -5500,7 +5500,14 @@
           bgmPanel.classList.remove("hidden");
           bgmWidget.classList.remove("is-folded");
         } else {
-          bgmPanel.classList.toggle("hidden");
+          const wasHidden = bgmPanel.classList.contains("hidden");
+          if (wasHidden) {
+            // Reopening from compact mode must restore the full player, not only the playlist.
+            bgmWidget.classList.remove("is-folded");
+            bgmPanel.classList.remove("hidden");
+          } else {
+            bgmPanel.classList.add("hidden");
+          }
         }
       };
       const closeMobileBgmModal = () => {
