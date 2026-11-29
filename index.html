@@ -3550,7 +3550,7 @@
       const imageMap = new Map();
 
       for (const entry of entries) {
-        const norm = entry.name.replace(/\/g, "/").replace(/^\/+/, "");
+        const norm = entry.name.replace(/\\/g, "/").replace(/^\/+/, "");
         const base = norm.split("/").pop().toLowerCase();
         if (base === "actor.json") {
           try {
@@ -3585,7 +3585,7 @@
       const imageMap = new Map();
 
       for (const f of files) {
-        const rel = (f.webkitRelativePath || f.name || "").replace(/\/g, "/").replace(/^\/+/, "");
+        const rel = (f.webkitRelativePath || f.name || "").replace(/\\/g, "/").replace(/^\/+/, "");
         const base = rel.split("/").pop().toLowerCase();
         if (base === "actor.json") {
           try {
@@ -3616,7 +3616,7 @@
     function findAvatarFromMap(actorObj, imageMap) {
       const candidates = [];
       if (actorObj?.icon?.url) {
-        const rawUrl = String(actorObj.icon.url).replace(/\/g, "/").replace(/^\/+/, "");
+        const rawUrl = String(actorObj.icon.url).replace(/\\/g, "/").replace(/^\/+/, "");
         candidates.push(rawUrl.toLowerCase());
         candidates.push(rawUrl.split("/").pop().toLowerCase());
       }
@@ -3739,7 +3739,7 @@
             pathPart = decodeURIComponent(pathPart);
           } catch (_) {}
 
-          const normRel = pathPart.replace(/\/g, "/").replace(/^\/+/, "").split("?")[0].toLowerCase();
+          const normRel = pathPart.replace(/\\/g, "/").replace(/^\/+/, "").split("?")[0].toLowerCase();
           const baseName = normRel.split("/").pop();
           const mediaIdx = normRel.indexOf("media_attachments/");
           const mediaRel = mediaIdx >= 0 ? normRel.slice(mediaIdx) : "";
