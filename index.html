@@ -838,6 +838,24 @@
       background: #ffe1e8;
     }
 
+    .thread-edit-btn {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-sub);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-soft);
+      padding: 2px 7px;
+      border-radius: 7px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .thread-edit-btn:hover {
+      background: var(--bg-soft);
+      color: var(--pink-deep);
+    }
+
     .thread-item:hover {
       background: var(--bg-soft);
     }
@@ -2207,6 +2225,7 @@
         <div class="mobile-back-bar">
           <button type="button" id="mobileThreadListBtn" class="btn-ghost" style="padding:5px 10px;">← 타래 목록</button>
           <span id="mobileActiveThreadTitle">타래</span>
+          <button type="button" id="mobileEditThreadTitleBtn" class="thread-edit-btn">제목 수정</button>
           <button type="button" id="mobileDeleteThreadBtn" class="thread-del-btn hidden">타래 삭제</button>
         </div>
         <div id="desktopUnfoldBar" class="hidden" style="padding:7px 12px;background:#fff8fa;border-bottom:1px solid var(--border-soft);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;">
@@ -5071,6 +5090,20 @@
 
         metaRow.appendChild(dateEl);
 
+        const metaBtns = document.createElement("span");
+        metaBtns.style.cssText = "display:inline-flex;align-items:center;gap:5px;flex-shrink:0;";
+        const editThreadBtn = document.createElement("button");
+        editThreadBtn.type = "button";
+        editThreadBtn.className = "thread-edit-btn";
+        editThreadBtn.textContent = "제목 수정";
+        editThreadBtn.title = "타래 제목 수정";
+        editThreadBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openEditThreadTitleModal(ch.id, th.id);
+        });
+        metaBtns.appendChild(editThreadBtn);
+        metaRow.appendChild(metaBtns);
+
         if (state.isAdminAuthenticated) {
           const delThreadBtn = document.createElement("button");
           delThreadBtn.type = "button";
@@ -5081,7 +5114,7 @@
             ev.stopPropagation();
             confirmDeleteThread(ch.id, th.id, th.title);
           });
-          metaRow.appendChild(delThreadBtn);
+          metaBtns.appendChild(delThreadBtn);
         }
 
         btn.appendChild(top);
@@ -5659,6 +5692,66 @@
         tempAvatarB = "";
         refreshModalAvatars();
       });
+    }
+
+    // 타래 제목 수정: 관리자/일반 계정 모두 가능
+    function openEditThreadTitleModal(channelId, threadId) {
+      const ch = state.channels.find((c) => c.id === channelId);
+      const th = ch && ch.threads.find((t) => t.id === threadId);
+      if (!ch || !th) return;
+
+      openModal({
+        title: "타래 제목 수정",
+        bodyHtml: `
+          <div class="field-group">
+            <label class="field-label" for="editThreadTitleInput">타래 제목</label>
+            <input id="editThreadTitleInput" type="text" class="input-box" maxlength="100" value="${escapeHtml(th.title || "")}" />
+            <div id="editThreadTitleErr" class="error-msg"></div>
+          </div>
+        `,
+        footerButtons: [
+          { label: "취소", className: "btn-ghost", onClick: closeModal },
+          {
+            label: "저장",
+            className: "btn-butter",
+            onClick: async () => {
+              const input = document.getElementById("editThreadTitleInput");
+              const err = document.getElementById("editThreadTitleErr");
+              const next = (input.value || "").trim();
+              if (!next) {
+                if (err) err.textContent = "제목을 입력해 주세요.";
+                return;
+              }
+              if (next === th.title) {
+                closeModal();
+                return;
+              }
+              th.title = next;
+              closeModal();
+              renderThreadList();
+              renderMessages();
+              try {
+                await saveChannel(ch);
+              } catch (e) {
+                console.warn("타래 제목 저장 중 오류:", e);
+              }
+            }
+          }
+        ]
+      });
+
+      setTimeout(() => {
+        const input = document.getElementById("editThreadTitleInput");
+        if (!input) return;
+        input.focus();
+        input.select();
+        input.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          const saveBtn = [...document.querySelectorAll("#modalFooter button, .modal-footer button")].find((b) => b.textContent.trim() === "저장");
+          if (saveBtn) saveBtn.click();
+        });
+      }, 30);
     }
 
     function confirmDeleteThread(channelId, threadId, threadTitle) {
@@ -6396,6 +6489,12 @@
       document.getElementById("mobileThreadListBtn").addEventListener("click", () => {
         setSidebarCollapsed(false);
         document.getElementById("view-channel").classList.remove("mobile-chat-open");
+      });
+
+      document.getElementById("mobileEditThreadTitleBtn").addEventListener("click", () => {
+        const ch = getActiveChannel();
+        const th = getActiveThread();
+        if (ch && th) openEditThreadTitleModal(ch.id, th.id);
       });
 
       document.getElementById("mobileDeleteThreadBtn").addEventListener("click", () => {
