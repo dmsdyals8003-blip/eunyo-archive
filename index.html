@@ -1959,7 +1959,7 @@
         </label>
         <button type="button" id="adminFirebaseBtn" class="btn-butter">Firebase 연동</button>
         <button type="button" id="adminSyncConfigBtn" class="btn-ghost">실시간 알림 연동</button>
-        <button type="button" id="adminPwChangeBtn" class="btn-ghost">관리자 암호 변경</button>
+        <button type="button" id="adminPwChangeBtn" class="btn-ghost hidden" hidden>관리자 암호 변경</button>
         <button type="button" id="adminBgmBtn" class="btn-ghost">BGM 설정</button>
         <button type="button" id="adminLogoutBtn" class="btn-danger">관리자 로그아웃</button>
         <button type="button" id="adminToGateBtn" class="btn-ghost">초기 화면</button>
@@ -2548,7 +2548,22 @@
       if (!user) return null;
 
       if (user.uid === ADMIN_ACCOUNT_UID) {
-        return fsDb.collection(a.colName).onSnapshot(a.onSnap, a.onErr);
+        const chUnsub = fsDb.collection(a.colName).onSnapshot(a.onSnap, a.onErr);
+        const allMemUnsub = fsDb.collection(MEMBERSHIP_COLLECTION).onSnapshot(
+          (qs) => {
+            const list = [];
+            qs.forEach((d) => list.push({ id: d.id, ...d.data() }));
+            state.memberships = list;
+            const adminViewEl = document.getElementById("view-admin");
+            if (adminViewEl && !adminViewEl.classList.contains("hidden")) renderAdminChannels();
+          },
+          (err) => console.warn("연결 계정 목록 구독 오류:", err)
+        );
+        return () => {
+          try { chUnsub(); } catch (_) {}
+          try { allMemUnsub(); } catch (_) {}
+          state.memberships = [];
+        };
       }
 
       const docs = new Map();
@@ -4526,6 +4541,74 @@
       }
     }
 
+    function openChannelMembersModal(ch) {
+      const members = (state.memberships || []).filter(
+        (m) => String(m.channelId) === String(ch.id) && m.uid !== ADMIN_ACCOUNT_UID
+      );
+      const fmtDate = (v) => {
+        try {
+          const d = v && typeof v.toDate === "function" ? v.toDate() : null;
+          return d ? d.toLocaleDateString("ko-KR") : "";
+        } catch (_) { return ""; }
+      };
+      const rowsHtml = members.length
+        ? members.map((m) => {
+            const label = m.email ? escapeHtml(m.email) : `계정 ${escapeHtml(String(m.uid || "").slice(0, 8))}…`;
+            const date = fmtDate(m.linkedAt);
+            return `
+              <div class="member-row" data-mid="${escapeHtml(m.id)}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid rgba(0,0,0,0.08);">
+                <div style="min-width:0;">
+                  <div style="font-weight:700;word-break:break-all;">${label}</div>
+                  <div class="panel-desc" style="margin:2px 0 0;font-size:12px;">${date ? `연결일 ${escapeHtml(date)}` : "연결일 정보 없음"}</div>
+                </div>
+                <button type="button" class="btn-danger member-unlink-btn" style="flex-shrink:0;">연결 해제</button>
+              </div>`;
+          }).join("")
+        : `<p class="panel-desc">이 채널에 연결된 일반 계정이 없습니다.</p>`;
+
+      openModal({
+        title: `연결된 계정 · ${ch.title}`,
+        bodyHtml: `
+          <p class="panel-desc" style="margin-bottom:8px;">채널 비밀번호를 입력해 이 채널에 연결된 계정입니다. 연결을 해제하면 그 계정은 이 채널이 보이지 않고 알림도 오지 않습니다. 다시 들어오지 못하게 하려면 채널 비밀번호도 바꾸세요.</p>
+          <div id="memberListWrap">${rowsHtml}</div>
+          <div id="memberErrMsg" class="error-msg"></div>
+        `,
+        footerButtons: [{ label: "닫기", className: "btn-ghost", onClick: closeModal }]
+      });
+
+      setTimeout(() => {
+        document.querySelectorAll("#memberListWrap .member-row").forEach((row) => {
+          const btn = row.querySelector(".member-unlink-btn");
+          if (!btn) return;
+          btn.addEventListener("click", async () => {
+            if (btn.dataset.armed !== "1") {
+              btn.dataset.armed = "1";
+              btn.textContent = "정말 해제?";
+              setTimeout(() => {
+                if (btn.isConnected && !btn.disabled) {
+                  btn.dataset.armed = "";
+                  btn.textContent = "연결 해제";
+                }
+              }, 4000);
+              return;
+            }
+            btn.disabled = true;
+            const errEl = document.getElementById("memberErrMsg");
+            try {
+              await fsDb.collection(MEMBERSHIP_COLLECTION).doc(row.dataset.mid).delete();
+              row.remove();
+              if (errEl) errEl.textContent = "";
+            } catch (err) {
+              btn.disabled = false;
+              btn.dataset.armed = "";
+              btn.textContent = "연결 해제";
+              if (errEl) errEl.textContent = "연결을 해제하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+            }
+          });
+        });
+      }, 40);
+    }
+
     function renderAdminChannels() {
       const listEl = document.getElementById("adminChannelList");
       listEl.innerHTML = "";
@@ -4613,7 +4696,17 @@
         });
 
         actions.appendChild(enterBtn);
+        const memberCount = (state.memberships || []).filter(
+          (m) => String(m.channelId) === String(ch.id) && m.uid !== ADMIN_ACCOUNT_UID
+        ).length;
+        const membersBtn = document.createElement("button");
+        membersBtn.type = "button";
+        membersBtn.className = "btn-ghost";
+        membersBtn.textContent = `연결 계정 ${memberCount}`;
+        membersBtn.addEventListener("click", () => openChannelMembersModal(ch));
+
         actions.appendChild(profileBtn);
+        actions.appendChild(membersBtn);
         actions.appendChild(delBtn);
 
         card.appendChild(top);
@@ -6295,6 +6388,7 @@
     const FUNCTIONS_REGION = "asia-northeast3";
     const ADMIN_ACCOUNT_UID = "xBJCsfpgh4RcUfhzwqbXfexTlxF2";
     state.currentUser = null;
+    state.memberships = [];
     let accountAuth = null;
     let accountModalForAdmin = false;
 
