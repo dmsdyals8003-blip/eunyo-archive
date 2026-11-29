@@ -838,6 +838,26 @@
       flex-shrink: 0;
     }
 
+    .unread-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 19px;
+      height: 19px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: #e56f8e;
+      color: #fff;
+      font-size: 10.5px;
+      line-height: 1;
+      font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(207, 107, 137, .18);
+    }
+    .thread-unread-badge { margin-left: 5px; }
+    .channel-unread-badge { margin-left: 8px; vertical-align: middle; }
+
     .thread-item.active .thread-count {
       background: #fff6da;
       color: #84641e;
@@ -2461,6 +2481,9 @@
         await idbPutChannel(channel);
       } catch (_) {}
       await pushChannelToFirestore(channel);
+      if (!document.getElementById("view-admin")?.classList.contains("hidden")) {
+        renderAdminChannels();
+      }
       return channel;
     }
 
@@ -4378,6 +4401,68 @@
       }
     }
 
+    // 새 글 확인 상태: 브라우저별로 저장하여 관리자와 초대 유저가 각자 읽음 상태를 유지합니다.
+    const UNREAD_READ_STATE_KEY = "eunyo_archive_thread_read_v1";
+
+    function getUnreadReadState() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(UNREAD_READ_STATE_KEY) || "{}");
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function initializeChannelReadBaseline(channel) {
+      if (!channel) return;
+      const readState = getUnreadReadState();
+      if (Object.prototype.hasOwnProperty.call(readState, channel.id)) return;
+      const channelState = {};
+      (channel.threads || []).forEach((thread) => {
+        const latest = (thread.messages || []).reduce((newest, msg) => {
+          const time = new Date(msg.createdAt || 0).getTime();
+          return Number.isFinite(time) && time > newest.time
+            ? { time, value: msg.createdAt }
+            : newest;
+        }, { time: 0, value: "" });
+        if (latest.value) channelState[thread.id] = latest.value;
+      });
+      readState[channel.id] = channelState;
+      try { localStorage.setItem(UNREAD_READ_STATE_KEY, JSON.stringify(readState)); } catch (_) {}
+    }
+
+    function getThreadUnreadCount(channel, thread) {
+      const lastReadAt = getUnreadReadState()?.[channel.id]?.[thread.id] || "";
+      const readTime = lastReadAt ? new Date(lastReadAt).getTime() : 0;
+      if (!readTime) return (thread.messages || []).length;
+      return (thread.messages || []).filter((msg) => {
+        const created = new Date(msg.createdAt || 0).getTime();
+        return Number.isFinite(created) && created > readTime;
+      }).length;
+    }
+
+    function getChannelUnreadCount(channel) {
+      return (channel.threads || []).reduce(
+        (sum, thread) => sum + getThreadUnreadCount(channel, thread), 0
+      );
+    }
+
+    function markThreadAsRead(channel, thread) {
+      if (!channel || !thread) return;
+      const latest = (thread.messages || []).reduce((newest, msg) => {
+        const time = new Date(msg.createdAt || 0).getTime();
+        return Number.isFinite(time) && time > newest.time
+          ? { time, value: msg.createdAt }
+          : newest;
+      }, { time: 0, value: "" });
+      if (!latest.value) return;
+      const readState = getUnreadReadState();
+      if (!readState[channel.id]) readState[channel.id] = {};
+      if (readState[channel.id][thread.id] === latest.value) return;
+      readState[channel.id][thread.id] = latest.value;
+      try { localStorage.setItem(UNREAD_READ_STATE_KEY, JSON.stringify(readState)); } catch (_) {}
+    }
+
     function renderAdminChannels() {
       const listEl = document.getElementById("adminChannelList");
       listEl.innerHTML = "";
@@ -4388,6 +4473,7 @@
       }
 
       state.channels.forEach((ch) => {
+        initializeChannelReadBaseline(ch);
         const card = document.createElement("div");
         card.className = "channel-card";
 
@@ -4408,6 +4494,14 @@
         const title = document.createElement("div");
         title.className = "channel-title";
         title.textContent = ch.title;
+        const channelUnread = getChannelUnreadCount(ch);
+        if (channelUnread > 0) {
+          const unreadBadge = document.createElement("span");
+          unreadBadge.className = "unread-badge channel-unread-badge";
+          unreadBadge.textContent = `${channelUnread}`;
+          unreadBadge.title = `확인하지 않은 새 글 ${channelUnread}개`;
+          title.appendChild(unreadBadge);
+        }
 
         const totalMsgs = ch.threads.reduce((acc, t) => acc + t.messages.length, 0);
         const sub = document.createElement("div");
@@ -4505,6 +4599,7 @@
       const ch = state.channels.find((c) => c.id === channelId);
       if (!ch) return;
 
+      initializeChannelReadBaseline(ch);
       state.activeChannelId = ch.id;
       state.activeThreadId = ch.threads[0]?.id || null;
       state.viewPerspective = "A";
@@ -4579,6 +4674,14 @@
         count.textContent = `${th.messages.length}`;
 
         top.appendChild(title);
+        const unreadCount = getThreadUnreadCount(ch, th);
+        if (unreadCount > 0) {
+          const unreadBadge = document.createElement("span");
+          unreadBadge.className = "unread-badge thread-unread-badge";
+          unreadBadge.textContent = `${unreadCount}`;
+          unreadBadge.title = `확인하지 않은 새 글 ${unreadCount}개`;
+          top.appendChild(unreadBadge);
+        }
         top.appendChild(count);
 
         const lastMsg = th.messages[th.messages.length - 1];
@@ -4669,6 +4772,9 @@
         scrollEl.innerHTML = `<div class="empty-state">왼쪽에서 타래를 선택하거나 새 타래를 만들어 대화를 시작하세요.</div>`;
         return;
       }
+
+      markThreadAsRead(ch, th);
+      renderThreadList();
 
       let lastDay = "";
       th.messages.forEach((msg) => {
