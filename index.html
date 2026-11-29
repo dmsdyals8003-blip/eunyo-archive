@@ -1953,6 +1953,47 @@
       }
       #bgmPanel .bgm-list-item.active { background: var(--bg-soft); }
     }
+
+    /* BGM 플레이어 높이: 접었다 펼 때 상단 높이가 변하지 않도록 낮추고 접힌 버튼과 맞춤 */
+    #bgmWidget .bgm-desktop-dock {
+      box-sizing: border-box;
+      height: 36px;
+      padding: 0 12px 0 4px;
+      gap: 8px;
+    }
+    #bgmWidget .bgm-disc {
+      flex: 0 0 28px;
+      width: 28px;
+      height: 28px;
+      border-width: 2px;
+    }
+    #bgmWidget .bgm-dock-meta strong { font-size: 11px; line-height: 1.15; }
+    #bgmWidget .bgm-dock-meta small { font-size: 10px; line-height: 1.15; }
+    #bgmWidget .bgm-toggle {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+    }
+    #bgmWidget .bgm-dock-controls button { padding: 0 3px; }
+
+    /* 모바일 재생 팝업 버튼: 웹 도크와 같은 << ▶ >> 모양, 정지(■) 버튼은 숨김 */
+    #bgmPanel .bgm-controls #bgmStopBtn { display: none !important; }
+    #bgmPanel .bgm-controls { gap: 18px; }
+    #bgmPanel .bgm-controls button {
+      flex: 0 0 auto;
+      width: auto;
+      min-width: 44px;
+      height: 40px;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      box-shadow: none;
+      color: var(--pink-deep);
+      font-size: 20px;
+      font-weight: 700;
+    }
+    #bgmPanel .bgm-controls button:hover:not(:disabled) { background: var(--pink-tint); }
+    #bgmPanel .bgm-controls button:disabled { opacity: .4; }
     </style>
 </head>
 <body>
@@ -2206,7 +2247,7 @@
     <section id="bgmPanel" class="bgm-panel" role="dialog" aria-modal="true" aria-label="BGM 재생 목록">
       <div class="modal-header"><h3 class="modal-title">♫ Music Archive</h3><button type="button" id="bgmCloseBtn" class="btn-ghost" aria-label="BGM 창 닫기">닫기</button></div>
       <div id="bgmNowPlaying" class="bgm-now-playing">등록된 BGM이 없습니다.</div>
-      <div class="bgm-controls"><button type="button" id="bgmPrevBtn" class="btn-ghost" aria-label="이전 곡" title="이전 곡">|◀</button><button type="button" id="bgmPlayBtn" class="btn-butter" aria-label="재생 또는 일시정지" title="재생 / 일시정지">▶</button><button type="button" id="bgmNextBtn" class="btn-ghost" aria-label="다음 곡" title="다음 곡">▶|</button><button type="button" id="bgmStopBtn" class="btn-ghost" aria-label="정지" title="정지">■</button></div>
+      <div class="bgm-controls"><button type="button" id="bgmPrevBtn" class="btn-ghost" aria-label="이전 곡" title="이전 곡">‹‹</button><button type="button" id="bgmPlayBtn" class="btn-butter" aria-label="재생 또는 일시정지" title="재생 / 일시정지">▶</button><button type="button" id="bgmNextBtn" class="btn-ghost" aria-label="다음 곡" title="다음 곡">››</button><button type="button" id="bgmStopBtn" class="btn-ghost" aria-label="정지" title="정지">■</button></div>
       <div class="bgm-volume-row"><span aria-hidden="true">♩</span><input type="range" id="bgmVolumeSlider" min="0" max="1" step="0.01" value="0.5" aria-label="음량 조절"><span aria-hidden="true">♫</span></div>
       <div id="bgmTrackList" class="bgm-list"></div>
     </section>
