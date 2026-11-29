@@ -1913,6 +1913,46 @@
       #bgmPanel .bgm-list-item.active { background:var(--bg-soft); }
       #bgmPanel .bgm-volume-row input[type=range] { accent-color:#fff36a; }
     }
+
+    /* BGM 플레이어: 사이트 색(연한 핑크)과 통일 */
+    #bgmWidget .bgm-desktop-dock {
+      background: var(--pink-tint);
+      color: var(--text-main);
+      border: 1px solid #f3cbd8;
+      box-shadow: 0 6px 20px rgba(207, 107, 137, .16);
+      backdrop-filter: none;
+    }
+    #bgmWidget .bgm-disc {
+      padding: 0;
+      cursor: pointer;
+      border: 3px solid var(--pink-primary);
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    #bgmWidget .bgm-disc:hover { filter: brightness(1.15); }
+    #bgmWidget .bgm-disc:focus-visible { outline: 2px solid var(--pink-deep); outline-offset: 2px; }
+    #bgmWidget .bgm-dock-meta small { color: var(--text-sub); opacity: 1; }
+    #bgmWidget .bgm-dock-controls button { color: var(--pink-deep); }
+    #bgmWidget .bgm-dock-controls button:hover { color: var(--text-main); }
+    #bgmWidget .bgm-dock-volume,
+    .bgm-dock-volume { accent-color: var(--pink-primary) !important; }
+    #bgmPanel,
+    .bgm-panel {
+      background: var(--pink-tint);
+      color: var(--text-main);
+      border: 1px solid #f3cbd8;
+      box-shadow: 0 6px 20px rgba(207, 107, 137, .16);
+    }
+    #bgmPanel .bgm-list-item.active { background: #fbd5e1; }
+    #bgmPanel .bgm-list-item { color: var(--text-main); }
+    @media (max-width: 780px) {
+      #bgmPanel {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-soft);
+        box-shadow: var(--shadow-md);
+      }
+      #bgmPanel .bgm-list-item.active { background: var(--bg-soft); }
+    }
     </style>
 </head>
 <body>
@@ -2157,8 +2197,8 @@
   <aside id="bgmWidget" class="bgm-widget is-collapsed" aria-label="BGM 플레이어">
     <button type="button" id="bgmToggleBtn" class="btn-butter bgm-toggle" aria-expanded="false" aria-controls="bgmPanel">♫</button>
     <div class="bgm-desktop-dock" aria-label="간단 BGM 플레이어">
-      <span class="bgm-disc" aria-hidden="true"></span><div class="bgm-dock-meta"><strong id="bgmDockTitle">Music</strong><small id="bgmDockArtist">—</small></div>
-      <div class="bgm-dock-controls"><button type="button" id="bgmDockPrev" aria-label="이전 곡">‹‹</button><button type="button" id="bgmDockPlay" aria-label="재생">▶</button><button type="button" id="bgmDockNext" aria-label="다음 곡">››</button><button type="button" id="bgmDockExpand" class="bgm-expand" aria-label="목록 펼치기">☷</button><button type="button" id="bgmDockCollapse" class="bgm-collapse" aria-label="BGM 플레이어 접기" title="플레이어 접기">⌄</button></div>
+      <button type="button" id="bgmDockDisc" class="bgm-disc" aria-label="BGM 플레이어 접기" title="눌러서 플레이어 접기"></button><div class="bgm-dock-meta"><strong id="bgmDockTitle">Music</strong><small id="bgmDockArtist">—</small></div>
+      <div class="bgm-dock-controls"><button type="button" id="bgmDockPrev" aria-label="이전 곡">‹‹</button><button type="button" id="bgmDockPlay" aria-label="재생">▶</button><button type="button" id="bgmDockNext" aria-label="다음 곡">››</button><button type="button" id="bgmDockExpand" class="bgm-expand" aria-label="목록 펼치기">☷</button></div>
       <input class="bgm-dock-volume" type="range" id="bgmDockVolume" min="0" max="1" step="0.01" value="0.5" aria-label="음량 조절" />
     </div>
   </aside>
@@ -5913,7 +5953,7 @@
           setBgmWidgetCollapsed(false);
         }
       });
-      document.getElementById("bgmDockCollapse").addEventListener("click", () => setBgmWidgetCollapsed(true));
+      document.getElementById("bgmDockDisc").addEventListener("click", () => setBgmWidgetCollapsed(true));
       const volSlider = document.getElementById("bgmVolumeSlider"), dockVol = document.getElementById("bgmDockVolume");
       volSlider.addEventListener("input", () => { const v = Number(volSlider.value); ensureBgmAudio().volume = v; dockVol.value = String(v); });
       dockVol.addEventListener("input", () => { const v = Number(dockVol.value); ensureBgmAudio().volume = v; volSlider.value = String(v); });
