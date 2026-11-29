@@ -2519,6 +2519,8 @@
     let fsUnsubscribe = null;
     let fsInitializedKey = "";
     let isApplyingRemoteSnapshot = false;
+    let channelSubArgs = null;
+    let accountAuthResolved = false;
 
     function computeFirebaseKey(cfg, colName) {
       if (!cfg || !cfg.apiKey || !cfg.projectId) return "";
@@ -2534,6 +2536,117 @@
 
     function isFirebaseReady() {
       return Boolean(fsDb && state.firebaseConfig && state.firebaseConfig.apiKey && state.firebaseConfig.projectId);
+    }
+
+    // ---- 계정별 채널 구독: 관리자=컬렉션 전체, 일반 계정=연결된 채널 문서만 ----
+    const MEMBERSHIP_COLLECTION = "eunyo_archive_memberships";
+
+    function startChannelSources() {
+      const a = channelSubArgs;
+      if (!a || !fsDb || !accountAuthResolved) return null;
+      const user = state.currentUser;
+      if (!user) return null;
+
+      if (user.uid === ADMIN_ACCOUNT_UID) {
+        return fsDb.collection(a.colName).onSnapshot(a.onSnap, a.onErr);
+      }
+
+      const docs = new Map();
+      const firstSeen = new Set();
+      const docUnsubs = new Map();
+      let expected = new Set();
+      let metaDone = false;
+      let membersDone = false;
+      let closed = false;
+
+      const emit = () => {
+        if (closed || !metaDone || !membersDone) return;
+        for (const id of expected) {
+          if (!firstSeen.has(id)) return;
+        }
+        a.onSnap({
+          metadata: { fromCache: false, hasPendingWrites: false },
+          forEach: (cb) => docs.forEach((d) => cb(d))
+        });
+      };
+
+      const metaUnsub = fsDb.collection(a.colName).doc("_meta_settings").onSnapshot(
+        (d) => {
+          if (d.exists) docs.set("_meta_settings", d);
+          else docs.delete("_meta_settings");
+          metaDone = true;
+          emit();
+        },
+        (err) => {
+          console.warn("설정 문서 구독 오류:", err);
+          metaDone = true;
+          emit();
+        }
+      );
+
+      const memUnsub = fsDb.collection(MEMBERSHIP_COLLECTION).where("uid", "==", user.uid).onSnapshot(
+        (qs) => {
+          const ids = new Set();
+          qs.forEach((m) => {
+            const cid = m.get("channelId");
+            if (cid) ids.add(String(cid));
+          });
+          for (const [id, un] of Array.from(docUnsubs.entries())) {
+            if (!ids.has(id)) {
+              try { un(); } catch (_) {}
+              docUnsubs.delete(id);
+              docs.delete(id);
+              firstSeen.delete(id);
+            }
+          }
+          for (const id of ids) {
+            if (docUnsubs.has(id)) continue;
+            docUnsubs.set(id, fsDb.collection(a.colName).doc(id).onSnapshot(
+              (d) => {
+                firstSeen.add(id);
+                if (d.exists) docs.set(id, d);
+                else docs.delete(id);
+                emit();
+              },
+              (err) => {
+                console.warn("채널 문서 구독 오류:", id, err);
+                firstSeen.add(id);
+                docs.delete(id);
+                emit();
+              }
+            ));
+          }
+          expected = ids;
+          membersDone = true;
+          emit();
+        },
+        (err) => {
+          console.warn("채널 연결 목록 구독 오류:", err);
+          membersDone = true;
+          emit();
+        }
+      );
+
+      return () => {
+        closed = true;
+        try { metaUnsub(); } catch (_) {}
+        try { memUnsub(); } catch (_) {}
+        docUnsubs.forEach((un) => { try { un(); } catch (_) {} });
+        docUnsubs.clear();
+      };
+    }
+
+    function subscribeChannelSources(colName, onSnap, onErr) {
+      channelSubArgs = { colName, onSnap, onErr };
+      const un = startChannelSources();
+      return typeof un === "function" ? un : null;
+    }
+
+    function resubscribeChannelSources() {
+      stopFirestoreListener();
+      if (!channelSubArgs) return;
+      const un = startChannelSources();
+      fsUnsubscribe = typeof un === "function" ? un : null;
     }
 
     function initAndSubscribeFirestore() {
@@ -2571,7 +2684,7 @@
       }
 
       stopFirestoreListener();
-      fsUnsubscribe = fsDb.collection(colName).onSnapshot(
+      fsUnsubscribe = subscribeChannelSources(colName,
         (snapshot) => {
           isApplyingRemoteSnapshot = true;
           try {
@@ -3403,7 +3516,9 @@
         return localList;
       }
       try {
-        const snap = await fsDb.collection(getPushDeviceCollectionName()).get();
+        const devCol = fsDb.collection(getPushDeviceCollectionName());
+        const isMemberAcc = state.currentUser && state.currentUser.uid !== ADMIN_ACCOUNT_UID;
+        const snap = await (isMemberAcc ? devCol.where("uid", "==", state.currentUser.uid) : devCol).get();
         const remoteList = [];
         snap.forEach((doc) => {
           const data = doc.data() || {};
@@ -5605,11 +5720,30 @@
         if (e.target.id === "modalBackdrop") closeModal();
       });
 
-      document.getElementById("channelLoginForm").addEventListener("submit", (e) => {
+      document.getElementById("channelLoginForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const pw = document.getElementById("channelPasswordInput").value.trim();
         const errEl = document.getElementById("gateErrorMsg");
-        const matched = state.channels.find((c) => c.password === pw);
+        if (!accountAuthResolved) {
+          errEl.textContent = "로그인 상태를 확인하는 중입니다. 잠시 후 다시 시도해 주세요.";
+          return;
+        }
+        if (!state.currentUser) {
+          errEl.textContent = "먼저 로그인해 주세요.";
+          openAccountModal(false);
+          return;
+        }
+        let matched = state.channels.find((c) => c.password === pw);
+        if (!matched && state.currentUser.uid !== ADMIN_ACCOUNT_UID) {
+          errEl.textContent = "채널을 확인하는 중입니다...";
+          try {
+            const result = await callLinkChannel(pw);
+            matched = await waitForChannelInState(result && result.channelId, 8000);
+          } catch (err) {
+            errEl.textContent = (err && err.message) || "채널을 연결하지 못했습니다.";
+            return;
+          }
+        }
         if (!matched) {
           errEl.textContent = "입력한 비밀번호에 맞는 채널이 없습니다.";
           return;
@@ -6203,6 +6337,11 @@
       }
     }
 
+    async function signOutAccount() {
+      try { await syncPushDeviceUid(null); } catch (_) {}
+      try { await accountAuth.signOut(); } catch (_) {}
+    }
+
     function initAccountAuth() {
       if (accountAuth) return;
       const app = getAccountApp();
@@ -6218,6 +6357,8 @@
         }
         updateAccountBar();
         syncPushDeviceUid(user).catch((err) => console.warn("푸시 기기 계정 연결 실패:", err));
+        accountAuthResolved = true;
+        resubscribeChannelSources();
       });
     }
 
@@ -6266,7 +6407,7 @@
               label: "로그아웃",
               className: "btn-butter",
               onClick: async () => {
-                try { await accountAuth.signOut(); } catch (_) {}
+                await signOutAccount();
                 closeModal();
               }
             }
@@ -6335,7 +6476,7 @@
             openAdminAuthModal();
             return;
           }
-          try { await accountAuth.signOut(); } catch (_) {}
+          await signOutAccount();
           if (errEl) errEl.textContent = "관리자 계정이 아닙니다.";
           return;
         }
@@ -6365,7 +6506,7 @@
               label: "로그아웃 후 관리자 로그인",
               className: "btn-butter",
               onClick: async () => {
-                try { await accountAuth.signOut(); } catch (_) {}
+                await signOutAccount();
                 openAccountModal(true);
               }
             }
@@ -6393,6 +6534,17 @@
         throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
       }
       return json.result;
+    }
+
+    async function waitForChannelInState(channelId, timeoutMs) {
+      if (!channelId) return null;
+      const started = Date.now();
+      while (Date.now() - started < timeoutMs) {
+        const found = state.channels.find((c) => String(c.id) === String(channelId));
+        if (found) return found;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      return null;
     }
 
     async function linkAccountToChannel(channelPassword) {
