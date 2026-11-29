@@ -58,9 +58,10 @@ async function writeUnread(count) {
 // 푸시가 연달아 와도 개수가 꼬이지 않도록 순서대로 처리합니다.
 let unreadChain = Promise.resolve();
 
-function bumpUnread() {
+// 앱이 닫혀 있을 때 새 메시지가 오면 그 개수만큼 올립니다.
+function addUnread(amount) {
   const next = unreadChain.then(async () => {
-    const count = (await readUnread()) + 1;
+    const count = (await readUnread()) + amount;
     await writeUnread(count);
     return count;
   });
@@ -68,8 +69,12 @@ function bumpUnread() {
   return next;
 }
 
-function resetUnread() {
-  const next = unreadChain.then(() => writeUnread(0));
+// 사이트가 열려 있을 때는 사이트가 계산한 실제 '안 읽은 메시지 수'로 맞춥니다.
+function setUnread(count) {
+  const next = unreadChain.then(async () => {
+    await writeUnread(count);
+    return count;
+  });
   unreadChain = next.catch(() => {});
   return next;
 }
@@ -98,19 +103,23 @@ self.addEventListener("message", (event) => {
         }));
       } catch (_) {}
       if (!pushPrefs.showBadge) {
-        await resetUnread();
+        await setUnread(0);
         await applyAppBadge(0);
+      } else {
+        await applyAppBadge(await readUnread());
       }
     });
     event.waitUntil(prefsUpdate);
     return;
   }
 
-  // 사이트를 열어서 확인한 경우: 앱 아이콘 배지만 지웁니다. (다른 알림은 그대로 둡니다)
-  if (data.type === "EUNYO_CLEAR_UNREAD") {
+  // 사이트가 계산한 안 읽은 메시지 수로 맞춥니다. (쌓인 알림은 그대로 둡니다)
+  if (data.type === "EUNYO_SET_UNREAD") {
+    const count = Math.max(0, Math.floor(Number(data.count) || 0));
     event.waitUntil((async () => {
-      await resetUnread();
-      await applyAppBadge(0);
+      await prefsUpdate;
+      await setUnread(count);
+      await applyAppBadge(pushPrefs.showBadge !== false ? count : 0);
     })());
   }
 });
@@ -169,12 +178,11 @@ self.addEventListener("push", (event) => {
         } catch (_) {}
       }
 
-      // 배지: 사이트를 보고 있는 중이면 올리지 않고, 앱 밖에서 받은 알림만 센다.
-      if (appVisible) {
-        await resetUnread();
-        await applyAppBadge(0);
-      } else if (showBadge) {
-        const count = await bumpUnread();
+      // 배지: 사이트를 보고 있는 중에는 사이트가 직접 계산하므로 올리지 않는다.
+      // 앱 밖에 있을 때 받은 새 메시지만 개수만큼 더한다.
+      if (!appVisible && showBadge) {
+        const added = Math.max(1, Math.floor(Number(payloadData.count) || 1));
+        const count = await addUnread(added);
         await applyAppBadge(count);
       }
     })()
@@ -191,8 +199,6 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     (async () => {
       await prefsUpdate;
-      await resetUnread();
-      await applyAppBadge(0);
       const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of clientList) {
         if (client.url.startsWith(self.registration.scope) && "focus" in client) {

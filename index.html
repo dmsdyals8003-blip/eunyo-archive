@@ -34,6 +34,21 @@
       white-space: nowrap;
     }
     .account-bar .admin-link-btn { flex-shrink: 0; }
+    .thread-unread {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: var(--pink-deep);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 800;
+      line-height: 1;
+      flex-shrink: 0;
+    }
   </style>
   <style>
     :root {
@@ -2541,6 +2556,33 @@
 
     // ---- 계정별 채널 구독: 관리자=컬렉션 전체, 일반 계정=연결된 채널 문서만 ----
     const MEMBERSHIP_COLLECTION = "eunyo_archive_memberships";
+    const READS_COLLECTION = "eunyo_archive_reads";
+
+    function resetReadState() {
+      state.readStates = {};
+      state.readsLoaded = false;
+      state.channelsSynced = false;
+    }
+
+    // 이 계정이 각 채널의 타래를 어디까지 읽었는지(읽음 상태)를 구독한다
+    function startReadStateListener(uid) {
+      return fsDb.collection(READS_COLLECTION).where("uid", "==", uid).onSnapshot(
+        (qs) => {
+          const map = {};
+          qs.forEach((d) => {
+            const data = d.data() || {};
+            if (data.channelId) {
+              map[String(data.channelId)] = { baseline: data.baseline || "", threads: data.threads || {} };
+            }
+          });
+          state.readStates = map;
+          state.readsLoaded = true;
+          ensureReadBaselines();
+          refreshUnreadUi({ renderList: true });
+        },
+        (err) => console.warn("읽음 상태 구독 오류:", err)
+      );
+    }
 
     function startChannelSources() {
       const a = channelSubArgs;
@@ -2550,6 +2592,7 @@
 
       if (user.uid === ADMIN_ACCOUNT_UID) {
         const chUnsub = fsDb.collection(a.colName).onSnapshot(a.onSnap, a.onErr);
+        const adminReadsUnsub = startReadStateListener(user.uid);
         const allMemUnsub = fsDb.collection(MEMBERSHIP_COLLECTION).onSnapshot(
           (qs) => {
             const list = [];
@@ -2563,7 +2606,9 @@
         return () => {
           try { chUnsub(); } catch (_) {}
           try { allMemUnsub(); } catch (_) {}
+          try { adminReadsUnsub(); } catch (_) {}
           state.memberships = [];
+          resetReadState();
         };
       }
 
@@ -2643,8 +2688,12 @@
         }
       );
 
+      const readsUnsub = startReadStateListener(user.uid);
+
       return () => {
         closed = true;
+        try { readsUnsub(); } catch (_) {}
+        resetReadState();
         try { metaUnsub(); } catch (_) {}
         try { memUnsub(); } catch (_) {}
         docUnsubs.forEach((un) => { try { un(); } catch (_) {} });
@@ -2840,6 +2889,7 @@
               (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
             );
             writeLsChannels(memoryChannels);
+            afterRemoteChannelsApplied(snapshot);
 
             if (!document.getElementById("view-admin").classList.contains("hidden")) {
               renderAdminChannels();
@@ -3280,16 +3330,10 @@
       }
     }
 
-    // 사이트를 열어 확인했을 때: 앱 아이콘 배지와 쌓인 알림을 지운다
-    async function clearUnreadBadgeAndNotifications() {
-      try {
-        if (typeof navigator.clearAppBadge === "function") await navigator.clearAppBadge();
-      } catch (_) {}
-      if (!("serviceWorker" in navigator)) return;
-      try {
-        const reg = await navigator.serviceWorker.getRegistration("./");
-        (reg?.active || reg?.waiting)?.postMessage({ type: "EUNYO_CLEAR_UNREAD" });
-      } catch (_) {}
+    // 사이트가 다시 보일 때: 보이는 타래를 읽음 처리하고 앱 아이콘 배지를 실제 값으로 맞춘다
+    function clearUnreadBadgeAndNotifications() {
+      scheduleMarkRead();
+      refreshUnreadUi({ renderList: true, force: true });
     }
 
     document.addEventListener("visibilitychange", () => {
@@ -3311,6 +3355,7 @@
       await setLocalMeta("pushPrefs", prefs);
       await syncPushPrefsToWorker(prefs);
       if (!prefs.showBadge) await syncUnreadBadgeCount(0);
+      else refreshUnreadUi({ renderList: false, force: true });
       const deviceId = await getMeta("pushDeviceId", "");
       const device = readLocalPushDevices().find((item) => item.id === deviceId);
       if (device) {
@@ -4836,8 +4881,20 @@
         count.className = "thread-count";
         count.textContent = `${th.messages.length}`;
 
+        const rightGroup = document.createElement("span");
+        rightGroup.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
+        const unread = (th.id === state.activeThreadId && isActiveThreadVisible()) ? 0 : threadUnreadCount(ch, th);
+        if (unread > 0) {
+          const unreadEl = document.createElement("span");
+          unreadEl.className = "thread-unread";
+          unreadEl.textContent = unread > 99 ? "99+" : String(unread);
+          unreadEl.setAttribute("aria-label", `안 읽은 메시지 ${unread}개`);
+          rightGroup.appendChild(unreadEl);
+        }
+        rightGroup.appendChild(count);
+
         top.appendChild(title);
-        top.appendChild(count);
+        top.appendChild(rightGroup);
 
         const lastMsg = th.messages[th.messages.length - 1];
         const preview = document.createElement("div");
@@ -4915,6 +4972,7 @@
     }
 
     function renderMessages(editingMessageId = null, forceScrollBottom = false) {
+      scheduleMarkRead();
       const ch = getActiveChannel();
       const th = getActiveThread();
       const scrollEl = document.getElementById("messageScroll");
@@ -6406,6 +6464,9 @@
     const ADMIN_ACCOUNT_UID = "xBJCsfpgh4RcUfhzwqbXfexTlxF2";
     state.currentUser = null;
     state.memberships = [];
+    state.readStates = {};
+    state.readsLoaded = false;
+    state.channelsSynced = false;
     let accountAuth = null;
     let accountModalForAdmin = false;
 
@@ -6447,6 +6508,204 @@
       await setLocalMeta("pushDeviceUidSynced", wanted);
     }
 
+    // =========================================================================
+    // 2D. 안 읽은 메시지 수 (타래별 숫자 + 앱 아이콘 배지)
+    // =========================================================================
+    // 관리자는 B 캐릭터가 쓴 글, 일반 계정은 A 캐릭터가 쓴 글을 '상대가 쓴 글'로 센다.
+    function getOtherSpeaker() {
+      return state.currentUser && state.currentUser.uid === ADMIN_ACCOUNT_UID ? "B" : "A";
+    }
+
+    function toMs(v) {
+      const t = Date.parse(v || "");
+      return Number.isFinite(t) ? t : NaN;
+    }
+
+    function readCursorMs(ch, th) {
+      const rd = state.readStates[ch.id];
+      if (!rd) return NaN;
+      const t = toMs(rd.threads && rd.threads[th.id]);
+      if (Number.isFinite(t)) return t;
+      const b = toMs(rd.baseline);
+      return Number.isFinite(b) ? b : 0;
+    }
+
+    function threadUnreadCount(ch, th) {
+      if (!state.currentUser || !state.readsLoaded) return 0;
+      const since = readCursorMs(ch, th);
+      if (!Number.isFinite(since)) return 0;
+      const other = getOtherSpeaker();
+      let n = 0;
+      for (const m of th.messages || []) {
+        if (m.speaker !== other) continue;
+        const t = toMs(m.createdAt);
+        if (Number.isFinite(t) && t > since) n++;
+      }
+      return n;
+    }
+
+    function totalUnreadCount() {
+      let total = 0;
+      for (const ch of state.channels || []) {
+        for (const th of ch.threads || []) total += threadUnreadCount(ch, th);
+      }
+      return total;
+    }
+
+    function isActiveThreadVisible() {
+      if (document.visibilityState !== "visible") return false;
+      const view = document.getElementById("view-channel");
+      if (!view || view.classList.contains("hidden")) return false;
+      if (window.innerWidth <= 780) return view.classList.contains("mobile-chat-open");
+      return true;
+    }
+
+    let lastUnreadSignature = "";
+    let lastAppliedTotal = -1;
+
+    async function postUnreadToWorker(total) {
+      if (!("serviceWorker" in navigator)) return;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration("./");
+        (reg?.active || reg?.waiting)?.postMessage({ type: "EUNYO_SET_UNREAD", count: total });
+      } catch (_) {}
+    }
+
+    async function applyUnreadBadge(total, force = false) {
+      if (!force && total === lastAppliedTotal) return;
+      lastAppliedTotal = total;
+      await syncUnreadBadgeCount(total);
+      await postUnreadToWorker(total);
+    }
+
+    // 타래 목록의 숫자와 앱 아이콘 배지를 현재 읽음 상태에 맞춘다
+    function refreshUnreadUi(opts = {}) {
+      if (!state.currentUser || !state.readsLoaded) return;
+      const renderList = opts.renderList !== false;
+
+      if (renderList) {
+        const ch = getActiveChannel();
+        const channelViewEl = document.getElementById("view-channel");
+        if (ch && channelViewEl && !channelViewEl.classList.contains("hidden")) {
+          const signature = (ch.threads || []).map((th) => `${th.id}:${threadUnreadCount(ch, th)}`).join("|") +
+            `#${isActiveThreadVisible() ? state.activeThreadId : ""}`;
+          if (signature !== lastUnreadSignature) {
+            lastUnreadSignature = signature;
+            const listEl = document.getElementById("threadListScroll");
+            const savedTop = listEl ? listEl.scrollTop : 0;
+            renderThreadList();
+            if (listEl) listEl.scrollTop = savedTop;
+          }
+        }
+      }
+      applyUnreadBadge(totalUnreadCount(), opts.force === true).catch(() => {});
+    }
+
+    // 이 계정에서 처음 보는 채널은 '지금까지의 대화를 모두 읽은 것'으로 시작한다
+    const baselinePending = new Set();
+
+    async function ensureReadBaseline(ch) {
+      const uid = state.currentUser.uid;
+      let maxMs = 0;
+      for (const th of ch.threads || []) {
+        for (const m of th.messages || []) {
+          const t = toMs(m.createdAt);
+          if (Number.isFinite(t) && t > maxMs) maxMs = t;
+        }
+      }
+      const ref = fsDb.collection(READS_COLLECTION).doc(`${uid}_${ch.id}`);
+      await fsDb.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists) return;
+        tx.set(ref, {
+          uid,
+          channelId: String(ch.id),
+          baseline: new Date(maxMs).toISOString(),
+          threads: {},
+          updatedAt: new Date().toISOString()
+        });
+      });
+    }
+
+    function ensureReadBaselines() {
+      if (!state.currentUser || !state.readsLoaded || !state.channelsSynced || !isFirebaseReady()) return;
+      for (const ch of state.channels || []) {
+        const key = `${state.currentUser.uid}_${ch.id}`;
+        if (state.readStates[ch.id] || baselinePending.has(key)) continue;
+        baselinePending.add(key);
+        ensureReadBaseline(ch)
+          .catch((err) => console.warn("읽음 기준 만들기 실패:", err))
+          .finally(() => baselinePending.delete(key));
+      }
+    }
+
+    function afterRemoteChannelsApplied(snapshot) {
+      try {
+        if (snapshot && snapshot.metadata && snapshot.metadata.fromCache) return;
+        state.channelsSynced = true;
+        ensureReadBaselines();
+        refreshUnreadUi({ renderList: false });
+      } catch (err) {
+        console.warn("안 읽음 갱신 실패:", err);
+      }
+    }
+
+    // 읽음 처리: 대화 화면에 보이는 타래를 마지막 메시지까지 읽은 것으로 기록
+    const pendingReadWrites = {};
+    let readFlushTimer = null;
+    let markReadTimer = null;
+
+    function queueReadWrite(channelId, threadId, iso) {
+      (pendingReadWrites[channelId] = pendingReadWrites[channelId] || {})[threadId] = iso;
+      clearTimeout(readFlushTimer);
+      readFlushTimer = setTimeout(flushReadWrites, 800);
+    }
+
+    async function flushReadWrites() {
+      if (!isFirebaseReady() || !state.currentUser) return;
+      const uid = state.currentUser.uid;
+      for (const channelId of Object.keys(pendingReadWrites)) {
+        const threads = pendingReadWrites[channelId];
+        delete pendingReadWrites[channelId];
+        try {
+          await fsDb.collection(READS_COLLECTION).doc(`${uid}_${channelId}`).set(
+            { uid, channelId: String(channelId), threads, updatedAt: new Date().toISOString() },
+            { merge: true }
+          );
+        } catch (err) {
+          console.warn("읽음 상태 저장 실패:", err);
+        }
+      }
+    }
+
+    function scheduleMarkRead() {
+      clearTimeout(markReadTimer);
+      markReadTimer = setTimeout(markActiveThreadRead, 400);
+    }
+
+    function markActiveThreadRead() {
+      if (!state.currentUser || !state.readsLoaded || !isActiveThreadVisible()) return;
+      const ch = getActiveChannel();
+      const th = getActiveThread();
+      if (!ch || !th) return;
+      const rd = state.readStates[ch.id];
+      if (!rd) return;
+
+      let latestMs = 0;
+      for (const m of th.messages || []) {
+        const t = toMs(m.createdAt);
+        if (Number.isFinite(t) && t > latestMs) latestMs = t;
+      }
+      if (!latestMs) return;
+      const cur = readCursorMs(ch, th);
+      if (Number.isFinite(cur) && latestMs <= cur) return;
+
+      const iso = new Date(latestMs).toISOString();
+      rd.threads = { ...(rd.threads || {}), [th.id]: iso };
+      queueReadWrite(ch.id, th.id, iso);
+      refreshUnreadUi({ renderList: true });
+    }
+
     async function signOutAccount() {
       try { await syncPushDeviceUid(null); } catch (_) {}
       try { await accountAuth.signOut(); } catch (_) {}
@@ -6466,6 +6725,10 @@
           if (adminViewEl && !adminViewEl.classList.contains("hidden")) showView("view-gate");
         }
         updateAccountBar();
+        if (!user) {
+          resetReadState();
+          applyUnreadBadge(0, true).catch(() => {});
+        }
         syncPushDeviceUid(user).catch((err) => console.warn("푸시 기기 계정 연결 실패:", err));
         accountAuthResolved = true;
         resubscribeChannelSources();
