@@ -1192,14 +1192,14 @@
     @media (max-width: 780px) {
       .channel-header {
         padding: calc(8px + var(--safe-top)) 12px 8px;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: flex-start;
+        gap: 6px;
       }
 
       .header-left {
-        flex: 1 1 auto;
+        flex: 0 0 auto;
         width: 100%;
         flex-wrap: nowrap;
         align-items: center;
@@ -1229,31 +1229,38 @@
         flex: 0 1 auto;
       }
 
-      .header-pair,
-      .header-right {
-        display: none;
+      .header-pair {
+        display: inline-flex;
+        padding: 3px 8px;
+        gap: 5px;
+        font-size: 11px;
+        max-width: 150px;
       }
 
-      .mobile-menu-btn {
-        display: inline-flex;
+      .header-pair .avatar.sm {
+        width: 24px;
+        height: 24px;
+        font-size: 10.5px;
+      }
+
+      .header-right {
+        display: flex;
+        flex-wrap: nowrap;
         align-items: center;
-        justify-content: center;
-        width: 30px;
-        height: 30px;
-        padding: 0;
-        border-radius: 9px;
-        font-size: 16px;
-        font-weight: 800;
-        line-height: 1;
-        flex-shrink: 0;
+        gap: 5px;
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 2px;
       }
 
       .header-right .btn-ghost,
       .header-right .btn-butter {
-        padding: 6px 10px;
+        padding: 6px 9px;
         font-size: 11.5px;
         white-space: nowrap;
         line-height: 1.2;
+        flex-shrink: 0;
       }
 
       .chat-workspace {
@@ -1295,7 +1302,8 @@
       }
 
       #toggleSidebarFoldBtn {
-        display: none;
+        padding: 7px 9px;
+        font-size: 11.5px;
       }
 
       .thread-item {
@@ -1849,7 +1857,6 @@
         <button type="button" id="exitChannelBtn" class="btn-ghost">← 나가기</button>
         <div class="header-title-wrap">
           <div id="channelHeaderTitle" class="header-title">채널명</div>
-          <button type="button" id="mobileChannelMoreBtn" class="mobile-menu-btn btn-ghost" aria-label="채널 메뉴 열기" title="채널 옵션 메뉴">⋯</button>
           <div id="channelHeaderPair" class="header-pair" title="클릭하여 이름과 프로필 이미지 수정">
             <span id="headerAvatarA" class="avatar sm">A</span>
             <span id="headerPairNames" class="header-pair-names">유저 A · 유저 B</span>
@@ -1874,7 +1881,6 @@
             <input id="threadSearchInput" type="text" class="thread-search" placeholder="타래 또는 대화 내용 검색..." />
             <button type="button" id="newThreadBtn" class="btn-butter" style="white-space:nowrap;">+ 새 타래</button>
             <button type="button" id="toggleSidebarFoldBtn" class="btn-ghost" style="white-space:nowrap;" title="타래 목록 접기/펼치기">접기</button>
-            <button type="button" id="mobileThreadMoreBtn" class="mobile-menu-btn btn-ghost" aria-label="타래 목록 메뉴 열기" title="타래 목록 옵션">⋯</button>
           </div>
         </div>
         <div id="threadListScroll" class="thread-scroll"></div>
@@ -1897,7 +1903,7 @@
         <form id="chatComposerForm" class="composer" aria-label="채널 멤버 메시지 작성">
           <div id="composerPreviewBar" class="composer-preview-bar hidden"></div>
           <button type="button" id="composerSpeakerBtn" class="speaker-toggle" data-speaker="A" title="클릭하여 작성할 채널 멤버(화자) 전환">
-            멤버: A
+            화자: A
           </button>
           <input id="composerImageInput" type="file" accept="image/*" multiple class="hidden" />
           <button type="button" id="composerAttachBtn" class="composer-attach-btn" title="이미지 첨부 (여러 장 가능)">📷</button>
@@ -2002,7 +2008,7 @@
 
     const recentlyDeletedChannelIds = new Set();
     const PUSH_PREFS_DEFAULT = {
-      displayMode: "preview", // "preview" | "name_only" | "hidden"
+      displayMode: "preview",
       showBadge: true,
       silentMode: false,
       vapidKey: ""
@@ -2058,10 +2064,6 @@
       } catch (_) {
         return false;
       }
-    }
-
-    function stripHeavyMediaForFallback(channels) {
-      return Array.isArray(channels) ? channels : [];
     }
 
     function readLsChannels() {
@@ -2250,8 +2252,6 @@
       return channel;
     }
 
-    // [moved recentlyDeletedChannelIds above]
-
     async function deleteChannelById(id) {
       recentlyDeletedChannelIds.add(String(id));
       memoryChannels = memoryChannels.filter((c) => c.id !== id);
@@ -2262,10 +2262,11 @@
       } catch (_) {}
       await removeChannelFromFirestore(id);
     }
+
     // =========================================================================
     // 2B. Firebase Firestore 실시간 공유 저장소 엔진
     // =========================================================================
-        const DEFAULT_FIREBASE_CONFIG = {
+    const DEFAULT_FIREBASE_CONFIG = {
       apiKey: "AIzaSyBaa3AYh9tjPz5FeZVu_18DcfjPfLANCjc",
       authDomain: "eunyo-archive.firebaseapp.com",
       projectId: "eunyo-archive",
@@ -2479,6 +2480,7 @@
 
                 renderChannelHeader();
                 updatePerspectiveButton();
+                updateComposerSpeakerButton();
                 if (!isEditingText) {
                   renderThreadList();
                 }
@@ -2516,40 +2518,6 @@
       return true;
     }
 
-    function buildFirestoreSafeChannel(channel) {
-      const keepReasonableImg = (src) => {
-        if (typeof src !== "string" || !src) return "";
-        if (src.startsWith("data:image/")) {
-          return src.length <= 950000 ? src : "";
-        }
-        return src;
-      };
-      return {
-        ...channel,
-        userA: {
-          ...(channel.userA || {}),
-          avatarDataUrl: keepReasonableImg(channel.userA?.avatarDataUrl || "")
-        },
-        userB: {
-          ...(channel.userB || {}),
-          avatarDataUrl: keepReasonableImg(channel.userB?.avatarDataUrl || "")
-        },
-        threads: Array.isArray(channel.threads)
-          ? channel.threads.map((t) => ({
-              ...t,
-              messages: Array.isArray(t.messages)
-                ? t.messages.map((m) => ({
-                    ...m,
-                    images: Array.isArray(m.images)
-                      ? m.images.map(keepReasonableImg).filter(Boolean)
-                      : []
-                  }))
-                : []
-            }))
-          : []
-      };
-    }
-
     function getDataUrlMime(dataUrl) {
       const m = typeof dataUrl === "string" && dataUrl.match(/^data:([^;]+);/i);
       return m ? m[1].toLowerCase() : "";
@@ -2563,7 +2531,6 @@
         }
         const mime = getDataUrlMime(dataUrl);
         const isPng = mime === "image/png";
-        // PNG(투명 배경 포함)나 GIF/SVG/WEBP 등은 원본 포맷과 투명도를 유지하기 위해 JPEG 강제 변환을 하지 않음
         if (isPng || mime === "image/gif" || mime === "image/svg+xml") {
           resolve(dataUrl);
           return;
@@ -2603,38 +2570,6 @@
           resolve(dataUrl);
         }
       });
-    }
-
-    async function buildFirestoreCompactChannel(channel) {
-      const compact = JSON.parse(JSON.stringify(channel));
-      if (compact.userA?.avatarDataUrl) {
-        compact.userA.avatarDataUrl = await compressDataImageUrl(compact.userA.avatarDataUrl, 320, 0.78);
-      }
-      if (compact.userB?.avatarDataUrl) {
-        compact.userB.avatarDataUrl = await compressDataImageUrl(compact.userB.avatarDataUrl, 320, 0.78);
-      }
-      if (Array.isArray(compact.threads)) {
-        for (const th of compact.threads) {
-          if (!Array.isArray(th.messages)) continue;
-          for (const msg of th.messages) {
-            if (!Array.isArray(msg.images) || msg.images.length === 0) continue;
-            const nextImgs = [];
-            for (const src of msg.images) {
-              nextImgs.push(await compressDataImageUrl(src, 1024, 0.74));
-            }
-            msg.images = nextImgs.filter(Boolean);
-          }
-        }
-      }
-      return compact;
-    }
-
-    function estimateUtf8Bytes(obj) {
-      try {
-        return new TextEncoder().encode(JSON.stringify(obj)).length;
-      } catch (_) {
-        return JSON.stringify(obj).length * 2;
-      }
     }
 
     const uploadedStorageUrlCache = new Map();
@@ -2754,19 +2689,15 @@
 
     async function fitChannelUnderFirestoreLimit(channel) {
       await offloadChannelImagesToStorage(channel);
-      const docCandidate = {
+      return {
         ...channel,
         userA: {
           ...(channel.userA || {}),
-          avatarDataUrl: (channel.userA?.avatarDataUrl && !String(channel.userA.avatarDataUrl).startsWith("data:image/"))
-            ? channel.userA.avatarDataUrl
-            : (channel.userA?.avatarDataUrl || "")
+          avatarDataUrl: channel.userA?.avatarDataUrl || ""
         },
         userB: {
           ...(channel.userB || {}),
-          avatarDataUrl: (channel.userB?.avatarDataUrl && !String(channel.userB.avatarDataUrl).startsWith("data:image/"))
-            ? channel.userB.avatarDataUrl
-            : (channel.userB?.avatarDataUrl || "")
+          avatarDataUrl: channel.userB?.avatarDataUrl || ""
         },
         threads: Array.isArray(channel.threads)
           ? channel.threads.map((th) => ({
@@ -2780,7 +2711,6 @@
             }))
           : []
       };
-      return docCandidate;
     }
 
     async function pushChannelToFirestore(channel) {
@@ -2805,7 +2735,6 @@
         console.warn("Firestore delete error:", err);
       }
     }
-
 
     async function getMeta(key, fallback = null) {
       if (Object.prototype.hasOwnProperty.call(memoryMeta, key)) {
@@ -2933,9 +2862,6 @@
     // =========================================================================
     // 3. 앱 상태 & 알림 / 실시간 동기화 매니저
     // =========================================================================
-    // [moved PUSH_PREFS_DEFAULT above]
-    // [moved state above]
-
     let realtimeTimer = null;
     let bannerTimeout = null;
 
@@ -3092,7 +3018,6 @@
     // =========================================================================
     // 3B. 새 글 푸시 알림 설정 · 기기 목록 관리 · FCM 구독 매니저
     // =========================================================================
-
     const PUSH_DEVICES_LS_KEY = "eunyo_archive_push_devices_v1";
 
     function detectMobileDeviceInfo() {
@@ -3239,10 +3164,6 @@
       const prefs = { ...PUSH_PREFS_DEFAULT, ...prefsInput };
       const devInfo = detectMobileDeviceInfo();
 
-      if (devInfo.isIOS && !devInfo.isStandalone && window.self === window.top) {
-        // iOS Safari에서는 홈 화면 추가 후 실행이 권장됨 (권한 요청 자체는 시도 가능)
-      }
-
       if (!("Notification" in window)) {
         throw new Error("이 브라우저에서는 알림 기능을 지원하지 않습니다.");
       }
@@ -3290,7 +3211,6 @@
       await savePushDeviceSubscription(record);
       await syncUnreadBadgeCount(prefs.showBadge ? 1 : 0);
 
-      // 서비스 워커에 최신 알림 표시 설정 전달
       if (swReg?.active) {
         swReg.active.postMessage({
           type: "EUNYO_PUSH_PREFS",
@@ -3574,8 +3494,11 @@
         text = tmp.textContent || "";
       }
       text = text.replace(/(?:^|[\s(])@[A-Za-z0-9_.-]+(?:@[A-Za-z0-9.-]+)?/g, " ");
-      text = text.replace(/[ \t]{2,}/g, " ");
-      text = text.replace(/\n{3,}/g, "\n\n");
+      text = text.replace(/[ 	]{2,}/g, " ");
+      text = text.replace(/
+{3,}/g, "
+
+");
       return text.trim();
     }
 
@@ -3584,9 +3507,11 @@
       if (!/<[a-z][\s\S]*>/i.test(htmlOrText)) return String(htmlOrText).trim();
       const div = document.createElement("div");
       div.innerHTML = htmlOrText;
-      div.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+      div.querySelectorAll("br").forEach((br) => br.replaceWith("
+"));
       div.querySelectorAll("p").forEach((p) => {
-        p.after(document.createTextNode("\n"));
+        p.after(document.createTextNode("
+"));
       });
       return (div.textContent || "").trim();
     }
@@ -3630,7 +3555,7 @@
       const imageMap = new Map();
 
       for (const entry of entries) {
-        const norm = entry.name.replace(/\\/g, "/").replace(/^\/+/, "");
+        const norm = entry.name.replace(/\/g, "/").replace(/^\/+/, "");
         const base = norm.split("/").pop().toLowerCase();
         if (base === "actor.json") {
           try {
@@ -3665,7 +3590,7 @@
       const imageMap = new Map();
 
       for (const f of files) {
-        const rel = (f.webkitRelativePath || f.name || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        const rel = (f.webkitRelativePath || f.name || "").replace(/\/g, "/").replace(/^\/+/, "");
         const base = rel.split("/").pop().toLowerCase();
         if (base === "actor.json") {
           try {
@@ -3696,7 +3621,7 @@
     function findAvatarFromMap(actorObj, imageMap) {
       const candidates = [];
       if (actorObj?.icon?.url) {
-        const rawUrl = String(actorObj.icon.url).replace(/\\/g, "/").replace(/^\/+/, "");
+        const rawUrl = String(actorObj.icon.url).replace(/\/g, "/").replace(/^\/+/, "");
         candidates.push(rawUrl.toLowerCase());
         candidates.push(rawUrl.split("/").pop().toLowerCase());
       }
@@ -3819,7 +3744,7 @@
             pathPart = decodeURIComponent(pathPart);
           } catch (_) {}
 
-          const normRel = pathPart.replace(/\\/g, "/").replace(/^\/+/, "").split("?")[0].toLowerCase();
+          const normRel = pathPart.replace(/\/g, "/").replace(/^\/+/, "").split("?")[0].toLowerCase();
           const baseName = normRel.split("/").pop();
           const mediaIdx = normRel.indexOf("media_attachments/");
           const mediaRel = mediaIdx >= 0 ? normRel.slice(mediaIdx) : "";
@@ -3946,7 +3871,6 @@
         });
       });
 
-      // Walk up ancestors (including top public root posts even without @mention/reply to target)
       const visitedAncestors = new Set();
       function ensureAncestorsIncluded(startReplyTo, fallbackSpeaker) {
         let curUrl = startReplyTo ? String(startReplyTo) : "";
@@ -4208,7 +4132,6 @@
     }
 
     function isRightSideSpeaker(speaker) {
-      // A 시점일 때 B가 오른쪽, B 시점일 때 A가 오른쪽으로 바뀌어 시점이 전환됨
       if (state.viewPerspective === "B") {
         return speaker === "A";
       }
@@ -4224,6 +4147,8 @@
       state.viewPerspective = "A";
       state.threadFilter = "";
       document.getElementById("threadSearchInput").value = "";
+      const speakerBtn = document.getElementById("composerSpeakerBtn");
+      if (speakerBtn) speakerBtn.dataset.speaker = "A";
 
       renderChannelHeader();
       updatePerspectiveButton();
@@ -4663,27 +4588,29 @@
 
     function formatRichTextHtml(rawText) {
       let safe = escapeHtml(rawText || "");
-      // ***내용*** 또는 ***내용))*** -> 굵게+기울임
-      safe = safe.replace(/\*\*\*([^\n*]+?)\)\)\*\*\*/g, "<strong><em>$1</em></strong>");
-      safe = safe.replace(/\*\*\*([^\n*]+?)\*\*\*/g, "<strong><em>$1</em></strong>");
-      // **내용** -> 굵게
-      safe = safe.replace(/\*\*([^\n*]+?)\*\*/g, "<strong>$1</strong>");
-      // *내용* -> 기울임
-      safe = safe.replace(/\*([^\n*]+?)\*/g, "<em>$1</em>");
+      safe = safe.replace(/\*\*\*([^
+*]+?)\)\)\*\*\*/g, "<strong><em>$1</em></strong>");
+      safe = safe.replace(/\*\*\*([^
+*]+?)\*\*\*/g, "<strong><em>$1</em></strong>");
+      safe = safe.replace(/\*\*([^
+*]+?)\*\*/g, "<strong>$1</strong>");
+      safe = safe.replace(/\*([^
+*]+?)\*/g, "<em>$1</em>");
       return safe;
     }
 
     function updateComposerSpeakerButton() {
       const ch = getActiveChannel();
       const btn = document.getElementById("composerSpeakerBtn");
+      if (!btn) return;
       const side = btn.dataset.speaker || "A";
-      const name = side === "B" ? ch?.userB?.name || "유저 B" : ch?.userA?.name || "유저 A";
-      btn.textContent = `멤버: ${name}`;
+      const name = side === "B" ? (ch?.userB?.name || "유저 B") : (ch?.userA?.name || "유저 A");
+      btn.textContent = `화자: ${name}`;
       btn.classList.toggle("b", side === "B");
     }
 
     // =========================================================================
-    // 6. 모달 다이얼로그 (관리자 인증, 프로필/암호 수동 편집, 새 타래, 실시간 설정)
+    // 6. 모달 다이얼로그
     // =========================================================================
     function openModal({ title, bodyHtml, footerButtons = [] }) {
       document.getElementById("modalTitle").textContent = title;
@@ -4881,7 +4808,6 @@
       });
     }
 
-    
     function confirmDeleteThread(channelId, threadId, threadTitle) {
       if (!state.isAdminAuthenticated) return;
       const ch = state.channels.find((c) => c.id === channelId);
@@ -5216,116 +5142,113 @@
         enterChannel(matched.id);
       });
 
-
-    function parseFirebaseConfigInput(rawText) {
-      const trimmed = (rawText || "").trim();
-      if (!trimmed) return null;
-      // Support either JSON object or JS `const firebaseConfig = { ... }` snippet
-      let jsonCandidate = trimmed;
-      const objMatch = trimmed.match(/\{[\s\S]*\}/);
-      if (objMatch) {
-        jsonCandidate = objMatch[0]
-          .replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":')
-          .replace(/'/g, '"')
-          .replace(/,\s*([}\]])/g, "$1");
+      function parseFirebaseConfigInput(rawText) {
+        const trimmed = (rawText || "").trim();
+        if (!trimmed) return null;
+        let jsonCandidate = trimmed;
+        const objMatch = trimmed.match(/\{[\s\S]*\}/);
+        if (objMatch) {
+          jsonCandidate = objMatch[0]
+            .replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":')
+            .replace(/'/g, '"')
+            .replace(/,\s*([}\]])/g, "$1");
+        }
+        const parsed = JSON.parse(jsonCandidate);
+        if (!parsed || typeof parsed !== "object" || !parsed.apiKey || !parsed.projectId) {
+          throw new Error("apiKey와 projectId가 포함된 올바른 Firebase 구성을 입력해 주세요.");
+        }
+        return {
+          apiKey: String(parsed.apiKey).trim(),
+          authDomain: parsed.authDomain ? String(parsed.authDomain).trim() : `${parsed.projectId}.firebaseapp.com`,
+          projectId: String(parsed.projectId).trim(),
+          storageBucket: parsed.storageBucket ? String(parsed.storageBucket).trim() : `${parsed.projectId}.appspot.com`,
+          messagingSenderId: parsed.messagingSenderId ? String(parsed.messagingSenderId).trim() : "",
+          appId: parsed.appId ? String(parsed.appId).trim() : ""
+        };
       }
-      const parsed = JSON.parse(jsonCandidate);
-      if (!parsed || typeof parsed !== "object" || !parsed.apiKey || !parsed.projectId) {
-        throw new Error("apiKey와 projectId가 포함된 올바른 Firebase 구성을 입력해 주세요.");
-      }
-      return {
-        apiKey: String(parsed.apiKey).trim(),
-        authDomain: parsed.authDomain ? String(parsed.authDomain).trim() : `${parsed.projectId}.firebaseapp.com`,
-        projectId: String(parsed.projectId).trim(),
-        storageBucket: parsed.storageBucket ? String(parsed.storageBucket).trim() : `${parsed.projectId}.appspot.com`,
-        messagingSenderId: parsed.messagingSenderId ? String(parsed.messagingSenderId).trim() : "",
-        appId: parsed.appId ? String(parsed.appId).trim() : ""
-      };
-    }
 
-    function openFirebaseConfigModal() {
-      const existingJson = state.firebaseConfig ? JSON.stringify(state.firebaseConfig, null, 2) : "";
-      const colName = state.firebaseCollection || "eunyo_archive_channels";
-      const connectedText = isFirebaseReady()
-        ? `<span style="color:#3c7a4c;font-weight:700;">연결됨 (${escapeHtml(state.firebaseConfig.projectId)})</span>`
-        : `<span style="color:var(--text-sub);">미연결 (로컬 저장만 사용 중)</span>`;
+      function openFirebaseConfigModal() {
+        const existingJson = state.firebaseConfig ? JSON.stringify(state.firebaseConfig, null, 2) : "";
+        const colName = state.firebaseCollection || "eunyo_archive_channels";
+        const connectedText = isFirebaseReady()
+          ? `<span style="color:#3c7a4c;font-weight:700;">연결됨 (${escapeHtml(state.firebaseConfig.projectId)})</span>`
+          : `<span style="color:var(--text-sub);">미연결 (로컬 저장만 사용 중)</span>`;
 
-      openModal({
-        title: "Firebase Firestore 실시간 공유 연동",
-        bodyHtml: `
-          <p class="panel-desc" style="margin-bottom:10px;">
-            현재 상태: ${connectedText}<br/>
-            Firebase 콘솔(프로젝트 설정 → 내 앱 → SDK 설정 및 구성)에서 구성 객체를 붙여넣으면, 두 멤버가 접속할 때 채널·타래·메시지가 Firestore에 실시간 저장·공유됩니다.
-          </p>
-          <div class="field-group">
-            <label class="field-label" for="fbColNameInput">Firestore 컬렉션 이름</label>
-            <input id="fbColNameInput" type="text" class="input-box" value="${escapeHtml(colName)}" />
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="fbConfigTextarea">Firebase 구성 (JSON 또는 const firebaseConfig = { ... })</label>
-            <textarea id="fbConfigTextarea" class="input-box" rows="7" placeholder='{
+        openModal({
+          title: "Firebase Firestore 실시간 공유 연동",
+          bodyHtml: `
+            <p class="panel-desc" style="margin-bottom:10px;">
+              현재 상태: ${connectedText}<br/>
+              Firebase 콘솔(프로젝트 설정 → 내 앱 → SDK 설정 및 구성)에서 구성 객체를 붙여넣으면, 두 멤버가 접속할 때 채널·타래·메시지가 Firestore에 실시간 저장·공유됩니다.
+            </p>
+            <div class="field-group">
+              <label class="field-label" for="fbColNameInput">Firestore 컬렉션 이름</label>
+              <input id="fbColNameInput" type="text" class="input-box" value="${escapeHtml(colName)}" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="fbConfigTextarea">Firebase 구성 (JSON 또는 const firebaseConfig = { ... })</label>
+              <textarea id="fbConfigTextarea" class="input-box" rows="7" placeholder='{
   "apiKey": "...",
   "authDomain": "...",
   "projectId": "...",
   "appId": "..."
 }'>${escapeHtml(existingJson)}</textarea>
-          </div>
-          <div id="fbConfigErr" class="error-msg"></div>
-        `,
-        footerButtons: [
-          {
-            label: "연결 해제",
-            className: "btn-danger",
-            onClick: async () => {
-              state.firebaseConfig = null;
-              await setMeta("firebaseConfig", null);
-              stopFirestoreListener();
-              fsDb = null;
-              fsStorage = null;
-              fsInitializedKey = "";
-              closeModal();
-            }
-          },
-          { label: "취소", className: "btn-ghost", onClick: closeModal },
-          {
-            label: "저장 및 실시간 연결",
-            className: "btn-butter",
-            onClick: async () => {
-              const errEl = document.getElementById("fbConfigErr");
-              errEl.textContent = "";
-              const raw = document.getElementById("fbConfigTextarea").value;
-              const nextCol = document.getElementById("fbColNameInput").value.trim() || "eunyo_archive_channels";
-              try {
-                const cfg = raw.trim() ? parseFirebaseConfigInput(raw) : null;
-                state.firebaseConfig = cfg;
-                state.firebaseCollection = nextCol;
-                await setMeta("firebaseConfig", cfg);
-                await setMeta("firebaseCollection", nextCol);
-
-                if (cfg) {
-                  const ok = initAndSubscribeFirestore();
-                  if (!ok) {
-                    errEl.textContent = "Firebase SDK를 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.";
-                    return;
-                  }
-                  // Push any local channels up to Firestore so both members share them
-                  for (const ch of state.channels) {
-                    await pushChannelToFirestore(ch);
-                  }
-                } else {
-                  stopFirestoreListener();
-                  fsDb = null;
-                  fsInitializedKey = "";
-                }
+            </div>
+            <div id="fbConfigErr" class="error-msg"></div>
+          `,
+          footerButtons: [
+            {
+              label: "연결 해제",
+              className: "btn-danger",
+              onClick: async () => {
+                state.firebaseConfig = null;
+                await setMeta("firebaseConfig", null);
+                stopFirestoreListener();
+                fsDb = null;
+                fsStorage = null;
+                fsInitializedKey = "";
                 closeModal();
-              } catch (e) {
-                errEl.textContent = e.message || "구성 형식을 확인해 주세요.";
+              }
+            },
+            { label: "취소", className: "btn-ghost", onClick: closeModal },
+            {
+              label: "저장 및 실시간 연결",
+              className: "btn-butter",
+              onClick: async () => {
+                const errEl = document.getElementById("fbConfigErr");
+                errEl.textContent = "";
+                const raw = document.getElementById("fbConfigTextarea").value;
+                const nextCol = document.getElementById("fbColNameInput").value.trim() || "eunyo_archive_channels";
+                try {
+                  const cfg = raw.trim() ? parseFirebaseConfigInput(raw) : null;
+                  state.firebaseConfig = cfg;
+                  state.firebaseCollection = nextCol;
+                  await setMeta("firebaseConfig", cfg);
+                  await setMeta("firebaseCollection", nextCol);
+
+                  if (cfg) {
+                    const ok = initAndSubscribeFirestore();
+                    if (!ok) {
+                      errEl.textContent = "Firebase SDK를 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.";
+                      return;
+                    }
+                    for (const ch of state.channels) {
+                      await pushChannelToFirestore(ch);
+                    }
+                  } else {
+                    stopFirestoreListener();
+                    fsDb = null;
+                    fsInitializedKey = "";
+                  }
+                  closeModal();
+                } catch (e) {
+                  errEl.textContent = e.message || "구성 형식을 확인해 주세요.";
+                }
               }
             }
-          }
-        ]
-      });
-    }
+          ]
+        });
+      }
 
       document.getElementById("openAdminAuthBtn").addEventListener("click", openAdminAuthModal);
       document.getElementById("adminFirebaseBtn").addEventListener("click", openFirebaseConfigModal);
@@ -5343,7 +5266,6 @@
       document.getElementById("adminPwChangeBtn").addEventListener("click", openAdminPasswordModal);
       document.getElementById("adminSyncConfigBtn").addEventListener("click", openSyncConfigModal);
 
-      // 슬롯 파일/폴더 핸들러
       const attachSlotHandlers = (slotKey, zipId, folderId, clearId) => {
         document.getElementById(zipId).addEventListener("change", async (e) => {
           const f = e.target.files?.[0];
@@ -5475,8 +5397,6 @@
         if (state.activeChannelId) openChannelSettingsModal(state.activeChannelId);
       });
 
-
-
       document.getElementById("threadSearchInput").addEventListener("input", (e) => {
         state.threadFilter = e.target.value;
         renderThreadList();
@@ -5484,96 +5404,6 @@
 
       document.getElementById("newThreadBtn").addEventListener("click", openNewThreadModal);
       document.getElementById("mergeThreadsBtn")?.addEventListener("click", openMergeThreadsModal);
-
-      document.getElementById("mobileThreadMoreBtn")?.addEventListener("click", () => {
-        const ch = getActiveChannel();
-        if (!ch) return;
-        const totalThreads = (ch.threads || []).length;
-        const totalMsgs = (ch.threads || []).reduce((s, t) => s + ((t.messages || []).length), 0);
-        openModal({
-          title: "타래 목록 옵션",
-          bodyHtml: `
-            <div class="modal-section" style="margin-bottom:14px;">
-              <div style="font-size:13px;font-weight:700;">${escapeHtml(ch.title || "채널")}</div>
-              <div style="font-size:12px;color:var(--text-sub);margin-top:2px;">총 타래 ${totalThreads}개 · 대화 ${totalMsgs}개</div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              <button type="button" id="popupFoldSidebarBtn" class="btn-ghost" style="width:100%;padding:11px 14px;text-align:center;">대화창으로 이동 (목록 접기)</button>
-              <button type="button" id="popupResetSearchBtn" class="btn-ghost" style="width:100%;padding:11px 14px;text-align:center;">검색어 초기화</button>
-            </div>
-          `,
-          footerButtons: [
-            { label: "닫기", className: "btn-ghost", onClick: closeModal }
-          ]
-        });
-
-        setTimeout(() => {
-          document.getElementById("popupFoldSidebarBtn")?.addEventListener("click", () => {
-            closeModal();
-            setSidebarCollapsed(true);
-            document.getElementById("view-channel")?.classList.add("mobile-chat-open");
-          });
-          document.getElementById("popupResetSearchBtn")?.addEventListener("click", () => {
-            state.threadFilter = "";
-            const searchEl = document.getElementById("threadSearchInput");
-            if (searchEl) searchEl.value = "";
-            renderThreadList();
-            closeModal();
-          });
-        }, 20);
-      });
-
-      document.getElementById("mobileChannelMoreBtn")?.addEventListener("click", () => {
-        const ch = getActiveChannel();
-        if (!ch) return;
-        const p = state.viewPerspective === "B" ? "B" : "A";
-        const curPerspName = p === "B" ? (ch.userB?.name || "유저 B") : (ch.userA?.name || "유저 A");
-        openModal({
-          title: ch.title || "채널 옵션",
-          bodyHtml: `
-            <div class="modal-section" style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
-              <span id="popupAvA" class="avatar sm">A</span>
-              <span style="font-size:13px;font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(ch.userA?.name || "유저 A")} · ${escapeHtml(ch.userB?.name || "유저 B")}</span>
-              <span id="popupAvB" class="avatar sm b-style">B</span>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              <button type="button" id="popupPushSettingsBtn" class="btn-butter" style="width:100%;padding:11px 14px;text-align:center;">새 글 알림 설정</button>
-              <button type="button" id="popupSwitchPerspBtn" class="btn-ghost" style="width:100%;padding:11px 14px;text-align:center;">시점 전환 (현재: ${escapeHtml(curPerspName)})</button>
-              <button type="button" id="popupEditProfileBtn" class="btn-ghost" style="width:100%;padding:11px 14px;text-align:center;">프로필 편집</button>
-              <button type="button" id="popupMergeThreadsBtn" class="btn-ghost" style="width:100%;padding:11px 14px;text-align:center;">타래 합치기</button>
-            </div>
-          `,
-          footerButtons: [
-            { label: "닫기", className: "btn-ghost", onClick: closeModal }
-          ]
-        });
-
-        setTimeout(() => {
-          const avA = document.getElementById("popupAvA");
-          const avB = document.getElementById("popupAvB");
-          if (avA) { avA.dataset.sm = "1"; renderAvatarEl(avA, ch.userA, ""); }
-          if (avB) { avB.dataset.sm = "1"; renderAvatarEl(avB, ch.userB, "b-style"); }
-
-          document.getElementById("popupPushSettingsBtn")?.addEventListener("click", () => {
-            closeModal();
-            openPushSettingsModal();
-          });
-          document.getElementById("popupSwitchPerspBtn")?.addEventListener("click", () => {
-            state.viewPerspective = state.viewPerspective === "B" ? "A" : "B";
-            updatePerspectiveButton();
-            renderMessages();
-            closeModal();
-          });
-          document.getElementById("popupEditProfileBtn")?.addEventListener("click", () => {
-            closeModal();
-            openChannelSettingsModal(ch.id);
-          });
-          document.getElementById("popupMergeThreadsBtn")?.addEventListener("click", () => {
-            closeModal();
-            openMergeThreadsModal();
-          });
-        }, 20);
-      });
 
       document.querySelectorAll(".panel-collapse-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -5832,7 +5662,6 @@
       });
     }
 
-    
     window.addEventListener("error", (event) => {
       try {
         if (event && (event.filename || event.message)) {
@@ -5883,7 +5712,6 @@
       updateDraftPreview("B");
       showView("view-gate");
     }
-
 
     // =========================================================================
     // 8. Google Sites(iframe) 임베드 호환 보조
