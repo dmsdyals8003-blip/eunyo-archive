@@ -4916,10 +4916,14 @@
                     className: "btn-danger",
                     onClick: async () => {
                       th.messages = th.messages.filter((m) => m.id !== msg.id);
-                      await saveChannel(ch);
                       closeModal();
                       renderThreadList();
                       renderMessages(null);
+                      try {
+                        await saveChannel(ch);
+                      } catch (err) {
+                        console.warn("메시지 삭제 저장 중 오류:", err);
+                      }
                     }
                   }
                 ]
@@ -5197,12 +5201,16 @@
               if (state.activeThreadId === threadId) {
                 state.activeThreadId = ch.threads[0]?.id || null;
               }
-              await saveChannel(ch);
               closeModal();
               renderThreadList();
               renderMessages();
               if (!state.activeThreadId) {
                 document.getElementById("view-channel").classList.remove("mobile-chat-open");
+              }
+              try {
+                await saveChannel(ch);
+              } catch (err) {
+                console.warn("타래 삭제 저장 중 오류:", err);
               }
             }
           }
