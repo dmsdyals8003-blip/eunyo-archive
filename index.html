@@ -1781,7 +1781,55 @@
       }
       .bgm-panel .bgm-list-item.active { background:rgba(255,255,255,.3); }
     }
-  </style>
+  
+    /* BGM 플레이어: 접힌 원형 버튼은 채널 상단 액션 버튼 옆에 배치 */
+    #bgmWidget.bgm-widget {
+      position:relative; inset:auto; z-index:20; width:auto; max-width:100%;
+      flex:0 0 auto; margin:0; display:inline-flex; align-items:center;
+    }
+    #bgmWidget .bgm-toggle {
+      display:inline-flex; align-items:center; justify-content:center;
+      width:34px; height:34px; min-width:34px; padding:0 !important;
+      border-radius:50%; font-size:17px; line-height:1; box-shadow:none;
+    }
+    #bgmWidget .bgm-desktop-dock { display:none; }
+    #bgmWidget.is-collapsed .bgm-toggle { display:inline-flex !important; }
+    #bgmWidget.is-collapsed .bgm-desktop-dock { display:none !important; }
+    #bgmWidget.is-expanded .bgm-toggle { display:none !important; }
+    #bgmWidget.is-expanded .bgm-desktop-dock {
+      display:flex; max-width:min(350px, calc(100vw - 32px));
+    }
+    #bgmWidget .bgm-dock-controls { gap:4px; }
+    #bgmWidget .bgm-dock-controls button { flex:0 0 auto; }
+    #bgmWidget .bgm-collapse { border:0; background:transparent; color:inherit; padding:3px 5px; font-size:17px; cursor:pointer; }
+    #bgmBackdrop {
+      position:absolute; inset:auto 0 auto auto; top:calc(100% + 8px);
+      width:min(350px, calc(100vw - 28px)); max-height:55vh;
+      padding:0; background:transparent; backdrop-filter:none;
+      align-items:flex-start; justify-content:flex-end; pointer-events:none;
+    }
+    #bgmBackdrop.hidden { display:none; }
+    #bgmPanel {
+      pointer-events:auto; width:100%; max-height:55vh; padding:12px;
+      border:0; border-radius:18px; background:rgba(238,190,216,.97);
+      color:#64515d; box-shadow:0 8px 28px rgba(50,35,45,.18);
+    }
+    #bgmPanel .bgm-now-playing,
+    #bgmPanel .bgm-volume-row,
+    #bgmPanel .bgm-controls { display:none !important; }
+    #bgmPanel .bgm-list { max-height:38vh; overflow:auto; margin-top:4px; gap:3px; }
+    #bgmPanel .bgm-list-item { padding:7px 9px; border:0; border-radius:10px; background:transparent; font-size:12px; }
+    #bgmPanel .bgm-list-item.active { background:rgba(255,255,255,.3); }
+    .bgm-dock-volume { accent-color:#fff36a !important; }
+    @media (max-width:780px) {
+      .header-right { flex-wrap:wrap; align-items:center; }
+      #bgmWidget.bgm-widget { position:relative; inset:auto; width:auto; }
+      #bgmWidget.is-expanded .bgm-desktop-dock {
+        max-width:calc(100vw - 40px); flex-wrap:wrap;
+      }
+      #bgmBackdrop { width:min(350px, calc(100vw - 28px)); }
+    }
+</style>
 </head>
 <body>
   <!-- 새 메시지 알림 배너 -->
@@ -2014,11 +2062,11 @@
     </div>
   </section>
 
-  <aside id="bgmWidget" class="bgm-widget" aria-label="BGM 플레이어">
+  <aside id="bgmWidget" class="bgm-widget is-collapsed" aria-label="BGM 플레이어">
     <button type="button" id="bgmToggleBtn" class="btn-butter bgm-toggle" aria-expanded="false" aria-controls="bgmPanel">♫</button>
     <div class="bgm-desktop-dock" aria-label="간단 BGM 플레이어">
       <span class="bgm-disc" aria-hidden="true"></span><div class="bgm-dock-meta"><strong id="bgmDockTitle">Music</strong><small id="bgmDockArtist">—</small></div>
-      <div class="bgm-dock-controls"><button type="button" id="bgmDockPrev" aria-label="이전 곡">‹‹</button><button type="button" id="bgmDockPlay" aria-label="재생">▶</button><button type="button" id="bgmDockNext" aria-label="다음 곡">››</button><button type="button" id="bgmDockExpand" class="bgm-expand" aria-label="목록 펼치기">☷</button></div>
+      <div class="bgm-dock-controls"><button type="button" id="bgmDockPrev" aria-label="이전 곡">‹‹</button><button type="button" id="bgmDockPlay" aria-label="재생">▶</button><button type="button" id="bgmDockNext" aria-label="다음 곡">››</button><button type="button" id="bgmDockExpand" class="bgm-expand" aria-label="목록 펼치기">☷</button><button type="button" id="bgmDockCollapse" class="bgm-collapse" aria-label="BGM 플레이어 접기" title="플레이어 접기">⌄</button></div>
       <input class="bgm-dock-volume" type="range" id="bgmDockVolume" min="0" max="1" step="0.01" value="0.5" aria-label="음량 조절" />
     </div>
   </aside>
@@ -5349,12 +5397,21 @@
     function placeBgmWidgetForViewport() {
       const widget = document.getElementById("bgmWidget");
       const actionRow = document.querySelector(".header-right");
-      if (!widget) return;
-      if (window.innerWidth <= 780 && actionRow) {
-        if (widget.parentElement !== actionRow) actionRow.appendChild(widget);
-      } else if (widget.parentElement !== document.body) {
-        document.body.appendChild(widget);
+      if (widget && actionRow && widget.parentElement !== actionRow) {
+        actionRow.appendChild(widget);
       }
+      const backdrop = document.getElementById("bgmBackdrop");
+      if (widget && backdrop && backdrop.parentElement !== widget) {
+        widget.appendChild(backdrop);
+      }
+    }
+
+    function setBgmWidgetCollapsed(collapsed) {
+      const widget = document.getElementById("bgmWidget");
+      if (!widget) return;
+      widget.classList.toggle("is-collapsed", collapsed);
+      widget.classList.toggle("is-expanded", !collapsed);
+      if (collapsed) toggleBgmPanel(false);
     }
 
     function bindEvents() {
@@ -5364,7 +5421,8 @@
         navigator.serviceWorker.addEventListener("controllerchange", () => syncPushPrefsToWorker(state.pushPrefs));
       }
       document.getElementById("adminBgmBtn").addEventListener("click", openBgmSettingsModal);
-      document.getElementById("bgmToggleBtn").addEventListener("click", () => toggleBgmPanel());
+      document.getElementById("bgmToggleBtn").addEventListener("click", () => setBgmWidgetCollapsed(false));
+      document.getElementById("bgmDockCollapse").addEventListener("click", () => setBgmWidgetCollapsed(true));
       const volSlider = document.getElementById("bgmVolumeSlider"), dockVol = document.getElementById("bgmDockVolume");
       volSlider.addEventListener("input", () => { const v = Number(volSlider.value); ensureBgmAudio().volume = v; dockVol.value = String(v); });
       dockVol.addEventListener("input", () => { const v = Number(dockVol.value); ensureBgmAudio().volume = v; volSlider.value = String(v); });
