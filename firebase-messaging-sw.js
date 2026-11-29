@@ -84,13 +84,6 @@ async function applyAppBadge(unreadCount) {
   } catch (_) {}
 }
 
-async function closeAllNotifications() {
-  try {
-    const shown = await self.registration.getNotifications();
-    shown.forEach((n) => n.close());
-  } catch (_) {}
-}
-
 self.addEventListener("message", (event) => {
   const data = event?.data;
   if (!data || typeof data !== "object") return;
@@ -113,12 +106,11 @@ self.addEventListener("message", (event) => {
     return;
   }
 
-  // 사이트를 열어서 확인한 경우: 배지와 쌓인 알림을 지웁니다.
+  // 사이트를 열어서 확인한 경우: 앱 아이콘 배지만 지웁니다. (다른 알림은 그대로 둡니다)
   if (data.type === "EUNYO_CLEAR_UNREAD") {
     event.waitUntil((async () => {
       await resetUnread();
       await applyAppBadge(0);
-      await closeAllNotifications();
     })());
   }
 });
