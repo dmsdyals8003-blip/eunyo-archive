@@ -4701,6 +4701,16 @@
         const title = document.createElement("div");
         title.className = "channel-title";
         title.textContent = ch.title;
+        const chUnread = channelUnreadCount(ch);
+        if (chUnread > 0) {
+          const chBadge = document.createElement("span");
+          chBadge.className = "thread-unread";
+          chBadge.style.marginLeft = "8px";
+          chBadge.style.verticalAlign = "middle";
+          chBadge.textContent = chUnread > 99 ? "99+" : String(chUnread);
+          chBadge.setAttribute("aria-label", `안 읽은 메시지 ${chUnread}개`);
+          title.appendChild(chBadge);
+        }
 
         const totalMsgs = ch.threads.reduce((acc, t) => acc + t.messages.length, 0);
         const sub = document.createElement("div");
@@ -6544,6 +6554,12 @@
       return n;
     }
 
+    function channelUnreadCount(ch) {
+      let n = 0;
+      for (const th of ch.threads || []) n += threadUnreadCount(ch, th);
+      return n;
+    }
+
     function totalUnreadCount() {
       let total = 0;
       for (const ch of state.channels || []) {
@@ -6561,6 +6577,7 @@
     }
 
     let lastUnreadSignature = "";
+    let lastAdminUnreadSignature = "";
     let lastAppliedTotal = -1;
 
     async function postUnreadToWorker(total) {
@@ -6596,6 +6613,14 @@
             renderThreadList();
             if (listEl) listEl.scrollTop = savedTop;
           }
+        }
+      }
+      const adminEl = document.getElementById("view-admin");
+      if (adminEl && !adminEl.classList.contains("hidden")) {
+        const adminSig = (state.channels || []).map((c) => `${c.id}:${channelUnreadCount(c)}`).join("|");
+        if (adminSig !== lastAdminUnreadSignature) {
+          lastAdminUnreadSignature = adminSig;
+          renderAdminChannels();
         }
       }
       applyUnreadBadge(totalUnreadCount(), opts.force === true).catch(() => {});
