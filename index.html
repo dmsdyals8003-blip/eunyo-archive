@@ -2114,6 +2114,9 @@
             <button type="button" id="newThreadBtn" class="btn-butter" style="white-space:nowrap;">+ 새 타래</button>
             <button type="button" id="toggleSidebarFoldBtn" class="btn-ghost" style="white-space:nowrap;" title="타래 목록 접기/펼치기">접기</button>
           </div>
+          <div style="margin-top:6px;">
+            <button type="button" id="threadSortBtn" class="btn-ghost" style="white-space:nowrap;font-size:12.5px;padding:5px 10px;" title="타래 정렬 방식 바꾸기">정렬: 첫 메시지 순</button>
+          </div>
         </div>
         <div id="threadListScroll" class="thread-scroll"></div>
       </aside>
@@ -2273,6 +2276,7 @@
       activeThreadId: null,
       viewPerspective: "A",
       threadFilter: "",
+      threadSort: "first",
       notifMode: "popup",
       pushPrefs: { ...PUSH_PREFS_DEFAULT },
       pushVapidKey: "",
@@ -4887,6 +4891,40 @@
       renderAvatarEl(avB, ch.userB, "b-style");
     }
 
+    // 타래 정렬: first = 지금까지처럼 첫 메시지(타래 생성) 순, last = 마지막 메시지가 최근인 순
+    const THREAD_SORT_KEY = "eunyo_thread_sort";
+    function loadThreadSort() {
+      try {
+        return localStorage.getItem(THREAD_SORT_KEY) === "last" ? "last" : "first";
+      } catch (_) {
+        return "first";
+      }
+    }
+    function saveThreadSort(mode) {
+      try { localStorage.setItem(THREAD_SORT_KEY, mode); } catch (_) {}
+    }
+    function updateThreadSortBtn() {
+      const btn = document.getElementById("threadSortBtn");
+      if (btn) btn.textContent = state.threadSort === "last" ? "정렬: 마지막 메시지 순" : "정렬: 첫 메시지 순";
+    }
+    function threadLastTimeMs(th) {
+      let latest = NaN;
+      for (const m of th.messages || []) {
+        const t = Date.parse(m.createdAt || "");
+        if (Number.isFinite(t) && (!Number.isFinite(latest) || t > latest)) latest = t;
+      }
+      if (Number.isFinite(latest)) return latest;
+      const c = Date.parse(th.createdAt || "");
+      return Number.isFinite(c) ? c : 0;
+    }
+    function sortThreadsForList(list) {
+      if (state.threadSort !== "last") return list;
+      return list
+        .map((th, i) => ({ th, i, t: threadLastTimeMs(th) }))
+        .sort((a, b) => (b.t - a.t) || (a.i - b.i))
+        .map((x) => x.th);
+    }
+
     function renderThreadList() {
       const ch = getActiveChannel();
       const listEl = document.getElementById("threadListScroll");
@@ -4894,11 +4932,11 @@
       if (!ch) return;
 
       const q = (state.threadFilter || "").trim().toLowerCase();
-      const filtered = ch.threads.filter((th) => {
+      const filtered = sortThreadsForList(ch.threads.filter((th) => {
         if (!q) return true;
         if (th.title.toLowerCase().includes(q)) return true;
         return th.messages.some((m) => (m.text || "").toLowerCase().includes(q));
-      });
+      }));
 
       if (!filtered.length) {
         listEl.innerHTML = `<div class="empty-state">표시할 타래가 없습니다.</div>`;
@@ -6220,6 +6258,17 @@
       document.getElementById("threadSearchInput").addEventListener("input", (e) => {
         state.threadFilter = e.target.value;
         renderThreadList();
+      });
+
+      state.threadSort = loadThreadSort();
+      updateThreadSortBtn();
+      document.getElementById("threadSortBtn").addEventListener("click", () => {
+        state.threadSort = state.threadSort === "last" ? "first" : "last";
+        saveThreadSort(state.threadSort);
+        updateThreadSortBtn();
+        const listEl = document.getElementById("threadListScroll");
+        renderThreadList();
+        if (listEl) listEl.scrollTop = 0;
       });
 
       document.getElementById("newThreadBtn").addEventListener("click", openNewThreadModal);
