@@ -102,7 +102,7 @@ self.addEventListener("push", (event) => {
           silent: formatted.silent,
           renotify: formatted.renotify,
           requireInteraction: formatted.requireInteraction,
-          tag: "eunyo-archive-new-post",
+          tag: "eunyo-archive-" + Date.now(),
           data: { url: formatted.url }
         }),
         applyAppBadge(formatted.unreadCount)
