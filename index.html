@@ -1763,13 +1763,53 @@
     .bgm-widget.is-folded .bgm-track-info,.bgm-widget.is-folded .bgm-control,.bgm-widget.is-folded .bgm-volume { display:none; }
     .bgm-widget.is-folded .bgm-disc { width:40px;height:40px; }
     @media (max-width:780px) {
-      .bgm-widget { top:calc(8px + var(--safe-top));right:8px;bottom:auto; }
+      /* Closed state: compact disc in the top-right corner */
+      .bgm-widget { top:calc(8px + var(--safe-top));right:8px;bottom:auto;left:auto;width:auto; }
       .bgm-bar { width:48px;height:48px;padding:4px;justify-content:center;background:transparent;border:0;box-shadow:none; }
       .bgm-track-info,.bgm-control,.bgm-volume { display:none; }
       .bgm-panel { width:min(270px,calc(100vw - 18px));max-height:60dvh;margin:0 0 8px auto; }
       .bgm-track-item { padding:10px 9px;font-size:12px; }
       .bgm-track-item small { font-size:10px; }
-      .bgm-widget.is-folded .bgm-panel { display:none !important; }
+
+      /* Open state: centered modal showing playback controls and playlist together */
+      .bgm-widget.mobile-open {
+        inset:0; width:100vw; max-width:none; height:100dvh;
+        display:flex; flex-direction:column; align-items:center; justify-content:center;
+        gap:10px; padding:16px; box-sizing:border-box; z-index:2000;
+      }
+      .bgm-widget.mobile-open::before {
+        content:""; position:absolute; inset:0;
+        background:rgba(28,20,27,.56); backdrop-filter:blur(5px);
+      }
+      .bgm-widget.mobile-open .bgm-panel,
+      .bgm-widget.mobile-open .bgm-panel.hidden {
+        position:relative; display:block !important; order:2;
+        width:min(420px,calc(100vw - 32px)); max-height:45dvh;
+        margin:0; padding:16px; box-sizing:border-box; overflow-y:auto;
+        border-radius:22px; background:rgba(240,190,218,.98);
+        box-shadow:0 18px 50px rgba(0,0,0,.25);
+      }
+      .bgm-widget.mobile-open .bgm-panel-head { font-size:12px; margin-bottom:10px; }
+      .bgm-widget.mobile-open .bgm-track-item { padding:10px 12px; font-size:13px; }
+      .bgm-widget.mobile-open .bgm-track-item small { font-size:11px; }
+      .bgm-widget.mobile-open .bgm-bar,
+      .bgm-widget.mobile-open.is-folded .bgm-bar {
+        position:relative; order:1; display:flex;
+        width:min(420px,calc(100vw - 32px)); height:auto; min-height:62px;
+        padding:10px 12px; box-sizing:border-box; border-radius:999px;
+        justify-content:flex-start; gap:8px;
+        background:rgba(242,190,218,.98); border:1px solid rgba(255,255,255,.5);
+        box-shadow:0 8px 24px rgba(0,0,0,.22);
+      }
+      .bgm-widget.mobile-open .bgm-track-info { display:flex; }
+      .bgm-widget.mobile-open .bgm-control { display:flex; }
+      .bgm-widget.mobile-open .bgm-volume { display:block; width:54px; flex:0 0 54px; }
+      .bgm-widget.mobile-open .bgm-fold-btn { display:none; }
+      .bgm-widget.mobile-open .bgm-disc { flex:0 0 40px; }
+      .bgm-widget.mobile-open.is-folded .bgm-track-info,
+      .bgm-widget.mobile-open.is-folded .bgm-control,
+      .bgm-widget.mobile-open.is-folded .bgm-volume { display:flex; }
+      .bgm-widget.mobile-open .bgm-panel-close-btn { display:block; }
     }
   </style>
 </head>
@@ -3725,6 +3765,11 @@
       document.getElementById("bgmPlayBtn").disabled = !state.bgmPlaylist.length;
       document.getElementById("bgmStopBtn").disabled = !state.bgmPlaylist.length;
       updateBgmPlaylistHighlight();
+      if (state.bgmPlaylist.length && !bgmApiReady) {
+        bgmAutoplayTried = false;
+        bgmAutoplayPending = true;
+        setTimeout(attemptBgmAutoplay, 250);
+      }
     }
 
     function updateBgmTrackDisplay() {
@@ -3751,8 +3796,8 @@
       const host = document.getElementById("bgmPlayer"); host.innerHTML = '<div id="bgmYoutubeTarget"></div>';
       bgmPlayerApi = new YT.Player("bgmYoutubeTarget", {
         width: "1", height: "1", videoId: state.bgmPlaylist[bgmCurrentIndex]?.videoId,
-        playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, playsinline: 1, rel: 0, enablejsapi: 1 },
-        events: { onReady: (event) => { event.target.setVolume(Number(document.getElementById("bgmVolume").value)); if (bgmAutoplayPending) { bgmAutoplayPending = false; event.target.playVideo(); setBgmStatus("자동 재생 시도 중… 브라우저가 소리 자동 재생을 막으면 재생 버튼을 눌러 주세요."); } },
+        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, playsinline: 1, rel: 0, enablejsapi: 1 },
+        events: { onReady: (event) => { event.target.setVolume(Number(document.getElementById("bgmVolume").value)); event.target.playVideo(); bgmAutoplayPending = false; setBgmStatus("자동 재생을 시도했습니다. 브라우저가 차단하면 재생 버튼을 눌러 주세요."); },
           onStateChange: (event) => { if (event.data === YT.PlayerState.PLAYING) { bgmIsPlaying = true; document.getElementById("bgmPlayBtn").textContent = "Ⅱ"; setBgmStatus("재생 중"); } else if (event.data === YT.PlayerState.ENDED) playBgmAt((bgmCurrentIndex + 1) % state.bgmPlaylist.length); else if (event.data === YT.PlayerState.PAUSED) { bgmIsPlaying = false; document.getElementById("bgmPlayBtn").textContent = "▶"; } },
           onError: () => setBgmStatus("이 곡은 재생할 수 없어요. 다음 곡을 시도해 주세요.")
         }
@@ -5448,11 +5493,42 @@
       document.getElementById("adminBgmBtn").addEventListener("click", openBgmSettingsModal);
       const bgmWidget = document.getElementById("bgmWidget");
       const bgmPanel = document.getElementById("bgmPanel");
-      const toggleBgmPanel = () => { const opening = bgmPanel.classList.contains("hidden"); bgmPanel.classList.toggle("hidden", !opening); bgmWidget.classList.toggle("is-folded", !opening); };
+      const isMobileBgm = () => window.matchMedia("(max-width:780px)").matches;
+      const toggleBgmPanel = () => {
+        if (isMobileBgm()) {
+          bgmWidget.classList.toggle("mobile-open");
+          bgmPanel.classList.remove("hidden");
+          bgmWidget.classList.remove("is-folded");
+        } else {
+          bgmPanel.classList.toggle("hidden");
+        }
+      };
+      const closeMobileBgmModal = () => {
+        bgmWidget.classList.remove("mobile-open");
+        bgmPanel.classList.add("hidden");
+      };
+      // On mobile, disc opens a centered modal with player controls + playlist in one view.
+      // On desktop, disc and playlist buttons keep toggling the floating playlist.
       document.getElementById("bgmDiscBtn").addEventListener("click", toggleBgmPanel);
-      document.getElementById("bgmPlaylistBtn").addEventListener("click", () => { bgmPanel.classList.toggle("hidden"); bgmWidget.classList.toggle("is-folded", bgmPanel.classList.contains("hidden")); });
-      document.getElementById("bgmPanelCloseBtn").addEventListener("click", () => { bgmPanel.classList.add("hidden"); bgmWidget.classList.add("is-folded"); });
-      document.getElementById("bgmFoldBtn").addEventListener("click", () => { bgmPanel.classList.add("hidden"); bgmWidget.classList.add("is-folded"); });
+      document.getElementById("bgmPlaylistBtn").addEventListener("click", () => {
+        if (isMobileBgm()) closeMobileBgmModal();
+        else toggleBgmPanel();
+      });
+      document.getElementById("bgmPanelCloseBtn").addEventListener("click", () => {
+        if (isMobileBgm()) closeMobileBgmModal();
+        else bgmPanel.classList.add("hidden");
+      });
+      document.getElementById("bgmFoldBtn").addEventListener("click", () => {
+        bgmPanel.classList.add("hidden");
+        bgmWidget.classList.add("is-folded");
+        if (isMobileBgm()) closeMobileBgmModal();
+      });
+      bgmWidget.addEventListener("click", (event) => {
+        if (isMobileBgm() && bgmWidget.classList.contains("mobile-open") && event.target === bgmWidget) closeMobileBgmModal();
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && bgmWidget.classList.contains("mobile-open")) closeMobileBgmModal();
+      });
       document.getElementById("bgmPlayBtn").addEventListener("click", toggleBgmPlayback);
       document.getElementById("bgmStopBtn").addEventListener("click", stopBgm);
       document.getElementById("bgmPrevBtn").addEventListener("click", () => playBgmAt((bgmCurrentIndex - 1 + state.bgmPlaylist.length) % state.bgmPlaylist.length));
