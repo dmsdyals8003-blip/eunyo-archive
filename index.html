@@ -2901,6 +2901,12 @@
     // =========================================================================
     // 3. 앱 상태 & 알림 / 실시간 동기화 매니저
     // =========================================================================
+    const PUSH_PREFS_DEFAULT = {
+      displayMode: "preview", // "preview" | "name_only" | "hidden"
+      showBadge: true,
+      silentMode: false,
+      vapidKey: ""
+    };
     const state = {
       adminPassword: "admin1234",
       isAdminAuthenticated: false,
@@ -3081,12 +3087,6 @@
     // =========================================================================
     // 3B. 새 글 푸시 알림 설정 · 기기 목록 관리 · FCM 구독 매니저
     // =========================================================================
-    const PUSH_PREFS_DEFAULT = {
-      displayMode: "preview", // "preview" | "name_only" | "hidden"
-      showBadge: true,
-      silentMode: false,
-      vapidKey: ""
-    };
 
     const PUSH_DEVICES_LS_KEY = "eunyo_archive_push_devices_v1";
 
