@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#fff7f9" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Eunyo Archive" />
   <title>Eunyo Archive</title>
@@ -1948,7 +1949,7 @@
         name: "Eunyo Archive",
         short_name: "Eunyo Archive",
         description: "역극 및 대화 아카이브",
-        start_url: "./",
+        start_url: (location.protocol === "blob:" ? "/" : "./"),
         display: "standalone",
         background_color: "#fff9fa",
         theme_color: "#fff7f9",
@@ -1998,6 +1999,37 @@
 
     let memoryChannels = [];
     let memoryMeta = {};
+
+    const recentlyDeletedChannelIds = new Set();
+    const PUSH_PREFS_DEFAULT = {
+      displayMode: "preview", // "preview" | "name_only" | "hidden"
+      showBadge: true,
+      silentMode: false,
+      vapidKey: ""
+    };
+    const state = {
+      adminPassword: "admin1234",
+      isAdminAuthenticated: false,
+      channels: [],
+      activeChannelId: null,
+      activeThreadId: null,
+      viewPerspective: "A",
+      threadFilter: "",
+      notifMode: "popup",
+      pushPrefs: { ...PUSH_PREFS_DEFAULT },
+      firebaseConfig: null,
+      firebaseCollection: "eunyo_archive_channels",
+      syncConfig: {
+        provider: "none",
+        endpoint: "",
+        apiKey: "",
+        pollIntervalSec: 5
+      },
+      draftSlot: {
+        A: { name: "", handle: "", avatarDataUrl: "", posts: [] },
+        B: { name: "", handle: "", avatarDataUrl: "", posts: [] }
+      }
+    };
 
     function readWindowNameBundle() {
       try {
@@ -2218,7 +2250,7 @@
       return channel;
     }
 
-    const recentlyDeletedChannelIds = new Set();
+    // [moved recentlyDeletedChannelIds above]
 
     async function deleteChannelById(id) {
       recentlyDeletedChannelIds.add(String(id));
@@ -2901,35 +2933,8 @@
     // =========================================================================
     // 3. 앱 상태 & 알림 / 실시간 동기화 매니저
     // =========================================================================
-    const PUSH_PREFS_DEFAULT = {
-      displayMode: "preview", // "preview" | "name_only" | "hidden"
-      showBadge: true,
-      silentMode: false,
-      vapidKey: ""
-    };
-    const state = {
-      adminPassword: "admin1234",
-      isAdminAuthenticated: false,
-      channels: [],
-      activeChannelId: null,
-      activeThreadId: null,
-      viewPerspective: "A",
-      threadFilter: "",
-      notifMode: "popup",
-      pushPrefs: { ...PUSH_PREFS_DEFAULT },
-      firebaseConfig: null,
-      firebaseCollection: "eunyo_archive_channels",
-      syncConfig: {
-        provider: "none",
-        endpoint: "",
-        apiKey: "",
-        pollIntervalSec: 5
-      },
-      draftSlot: {
-        A: { name: "", handle: "", avatarDataUrl: "", posts: [] },
-        B: { name: "", handle: "", avatarDataUrl: "", posts: [] }
-      }
-    };
+    // [moved PUSH_PREFS_DEFAULT above]
+    // [moved state above]
 
     let realtimeTimer = null;
     let bannerTimeout = null;
