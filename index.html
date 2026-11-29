@@ -4135,6 +4135,7 @@
 
         posts.push({
           id,
+          originalUrl: (typeof obj.url === "string" && /^https?:\/\//i.test(obj.url) ? obj.url : (typeof id === "string" && /^https?:\/\//i.test(id) ? id : "")),
           authorHandle: userHandle,
           published,
           inReplyTo,
@@ -4213,6 +4214,7 @@
         const nodeId = String(item.id || `local-msg-${idx}-${item.speaker}`);
         nodeMap.set(nodeId, {
           nodeId,
+          originalUrl: item.originalUrl || (typeof item.id === "string" && /^https?:\/\//i.test(item.id) ? item.id : ""),
           speaker: item.speaker,
           text: item.cleanText,
           spoilerText: item.spoilerText || "",
@@ -4238,6 +4240,7 @@
           const spk = aById.has(curUrl) ? "A" : bById.has(curUrl) ? "B" : fallbackSpeaker;
           nodeMap.set(curUrl, {
             nodeId: curUrl,
+            originalUrl: srcPost.originalUrl || (typeof srcPost.url === "string" ? srcPost.url : curUrl),
             speaker: spk,
             text: srcPost.cleanText || "",
             spoilerText: srcPost.spoilerText || "",
@@ -4297,6 +4300,7 @@
           createdAt: nonEmptyMsgs[0].createdAt,
           messages: nonEmptyMsgs.map((m, mIdx) => ({
             id: `msg-${Date.now()}-${idx}-${mIdx}-${Math.random().toString(36).slice(2, 6)}`,
+            originalUrl: m.originalUrl || "",
             speaker: m.speaker,
             text: m.text || "",
             spoilerText: m.spoilerText || "",
@@ -4876,6 +4880,17 @@
           const canManageMsg = Boolean(state.isAdminAuthenticated) || !isProtectedAdminChar;
           let editBtn = null;
           let delBtn = null;
+
+          if (msg.originalUrl && /^https?:\/\//i.test(msg.originalUrl)) {
+            const originalBtn = document.createElement("a");
+            originalBtn.className = "msg-mini-btn";
+            originalBtn.textContent = "원본";
+            originalBtn.href = msg.originalUrl;
+            originalBtn.target = "_blank";
+            originalBtn.rel = "noopener noreferrer";
+            originalBtn.title = "원본 툿 열기";
+            actSpan.appendChild(originalBtn);
+          }
 
           if (canManageMsg) {
             editBtn = document.createElement("button");
