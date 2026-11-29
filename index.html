@@ -1782,9 +1782,9 @@
       .bgm-panel .bgm-list-item.active { background:rgba(255,255,255,.3); }
     }
   
-    /* BGM 플레이어: 접힌 원형 버튼은 채널 상단 액션 버튼 옆에 배치 */
+    /* BGM: 데스크톱 목록은 플레이어 아래쪽에 표시하되 최상위 레이어로 올림 */
     #bgmWidget.bgm-widget {
-      position:relative; inset:auto; z-index:20; width:auto; max-width:100%;
+      position:relative; inset:auto; z-index:1201; width:auto; max-width:100%;
       flex:0 0 auto; margin:0; display:inline-flex; align-items:center;
     }
     #bgmWidget .bgm-toggle {
@@ -1802,8 +1802,12 @@
     #bgmWidget .bgm-dock-controls { gap:4px; }
     #bgmWidget .bgm-dock-controls button { flex:0 0 auto; }
     #bgmWidget .bgm-collapse { border:0; background:transparent; color:inherit; padding:3px 5px; font-size:17px; cursor:pointer; }
+
+    /* 웹: 플레이리스트는 미니 플레이어 바로 아래로 펼치고, 대화/헤더보다 위에 표시 */
     #bgmBackdrop {
-      position:absolute; inset:auto 0 auto auto; top:calc(100% + 8px);
+      position:fixed; left:auto; right:16px;
+      top:var(--bgm-popup-top, 72px); bottom:auto;
+      z-index:2147483000;
       width:min(350px, calc(100vw - 28px)); max-height:55vh;
       padding:0; background:transparent; backdrop-filter:none;
       align-items:flex-start; justify-content:flex-end; pointer-events:none;
@@ -1821,15 +1825,52 @@
     #bgmPanel .bgm-list-item { padding:7px 9px; border:0; border-radius:10px; background:transparent; font-size:12px; }
     #bgmPanel .bgm-list-item.active { background:rgba(255,255,255,.3); }
     .bgm-dock-volume { accent-color:#fff36a !important; }
+
     @media (max-width:780px) {
-      .header-right { flex-wrap:wrap; align-items:center; }
-      #bgmWidget.bgm-widget { position:relative; inset:auto; width:auto; }
-      #bgmWidget.is-expanded .bgm-desktop-dock {
-        max-width:calc(100vw - 40px); flex-wrap:wrap;
+      /* 상단 버튼들은 한 줄로 유지하고 좌우로 스크롤 */
+      .header-right {
+        display:flex; flex-wrap:nowrap !important; align-items:center;
+        overflow-x:auto; overflow-y:hidden; white-space:nowrap;
+        max-width:100%; width:100%; gap:8px;
+        -webkit-overflow-scrolling:touch; scrollbar-width:thin;
       }
-      #bgmBackdrop { width:min(350px, calc(100vw - 28px)); }
+      .header-right > button, .header-right > #bgmWidget { flex:0 0 auto; }
+      #bgmWidget.bgm-widget { position:relative; inset:auto; width:auto; }
+      #bgmWidget .bgm-toggle { display:inline-flex !important; }
+      #bgmWidget .bgm-desktop-dock { display:none !important; }
+      #bgmWidget.is-expanded .bgm-toggle { display:inline-flex !important; }
+      #bgmWidget.is-expanded .bgm-desktop-dock { display:none !important; }
+
+      /* 모바일은 웹의 도크형 목록 대신 화면 중앙 모달 팝업 */
+      #bgmBackdrop {
+        position:fixed; inset:0; z-index:2147483000;
+        width:auto; max-height:none; padding:16px;
+        background:rgba(63,51,56,.36); backdrop-filter:blur(4px);
+        display:flex; align-items:center; justify-content:center;
+        pointer-events:auto;
+      }
+      #bgmBackdrop.hidden { display:none; }
+      #bgmPanel {
+        pointer-events:auto; width:min(520px, calc(100vw - 32px));
+        max-height:min(86dvh, 760px); overflow-y:auto; padding:16px;
+        border:1px solid var(--border-soft); border-radius:22px;
+        background:var(--bg-surface); color:var(--text-main);
+        box-shadow:var(--shadow-md);
+      }
+      #bgmPanel .bgm-now-playing { display:block !important; }
+      #bgmPanel .bgm-controls { display:flex !important; }
+      #bgmPanel .bgm-volume-row { display:flex !important; }
+      #bgmPanel .bgm-list {
+        max-height:none; overflow:visible; margin-top:12px; gap:7px;
+      }
+      #bgmPanel .bgm-list-item {
+        padding:10px 12px; border:1px solid var(--border-soft);
+        border-radius:12px; background:var(--bg-surface); font-size:13px;
+      }
+      #bgmPanel .bgm-list-item.active { background:var(--bg-soft); }
+      #bgmPanel .bgm-volume-row input[type=range] { accent-color:#fff36a; }
     }
-</style>
+    </style>
 </head>
 <body>
   <!-- 새 메시지 알림 배너 -->
@@ -3749,8 +3790,19 @@
       renderBgmPlaylist();
     }
     function stepBgmTrack(direction) { if (!state.bgmPlaylist.length) return; playBgmTrack((bgmCurrentIndex < 0 ? 0 : bgmCurrentIndex) + direction, true); }
+    function positionBgmPopup() {
+      if (window.matchMedia("(max-width: 780px)").matches) return;
+      const widget = document.getElementById("bgmWidget");
+      const backdrop = document.getElementById("bgmBackdrop");
+      if (!widget || !backdrop) return;
+      const rect = widget.getBoundingClientRect();
+      const top = Math.min(rect.bottom + 8, window.innerHeight - 180);
+      backdrop.style.setProperty("--bgm-popup-top", `${Math.max(8, top)}px`);
+      backdrop.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+    }
     function toggleBgmPanel(forceOpen) {
       const backdrop = document.getElementById("bgmBackdrop"), button = document.getElementById("bgmToggleBtn"), open = typeof forceOpen === "boolean" ? forceOpen : backdrop.classList.contains("hidden");
+      if (open) positionBgmPopup();
       backdrop.classList.toggle("hidden", !open); button.setAttribute("aria-expanded", String(open)); if (open) renderBgmPlaylist();
     }
     function openBgmSettingsModal() {
@@ -5397,13 +5449,21 @@
     function placeBgmWidgetForViewport() {
       const widget = document.getElementById("bgmWidget");
       const actionRow = document.querySelector(".header-right");
-      if (widget && actionRow && widget.parentElement !== actionRow) {
-        actionRow.appendChild(widget);
+      if (widget && actionRow) {
+        const mobile = window.matchMedia("(max-width: 780px)").matches;
+        const anchor = actionRow.querySelector(mobile ? "#mergeThreadsBtn" : "#openPushSettingsBtn");
+        if (anchor && anchor.parentElement === actionRow && anchor.nextElementSibling !== widget) {
+          anchor.insertAdjacentElement("afterend", widget);
+        } else if (!anchor && widget.parentElement !== actionRow) {
+          actionRow.appendChild(widget);
+        }
       }
+      /* 팝업을 body 직속으로 옮겨 대화창/헤더의 stacking context에 가려지지 않게 함 */
       const backdrop = document.getElementById("bgmBackdrop");
-      if (widget && backdrop && backdrop.parentElement !== widget) {
-        widget.appendChild(backdrop);
+      if (backdrop && backdrop.parentElement !== document.body) {
+        document.body.appendChild(backdrop);
       }
+      if (backdrop && !backdrop.classList.contains("hidden")) positionBgmPopup();
     }
 
     function setBgmWidgetCollapsed(collapsed) {
@@ -5416,12 +5476,18 @@
 
     function bindEvents() {
       placeBgmWidgetForViewport();
-      window.addEventListener("resize", placeBgmWidgetForViewport);
+      window.addEventListener("resize", placeBgmWidgetForViewport);\n      window.addEventListener("resize", positionBgmPopup);\n      window.addEventListener("scroll", positionBgmPopup, true);
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.addEventListener("controllerchange", () => syncPushPrefsToWorker(state.pushPrefs));
       }
       document.getElementById("adminBgmBtn").addEventListener("click", openBgmSettingsModal);
-      document.getElementById("bgmToggleBtn").addEventListener("click", () => setBgmWidgetCollapsed(false));
+      document.getElementById("bgmToggleBtn").addEventListener("click", () => {
+        if (window.matchMedia("(max-width: 780px)").matches) {
+          toggleBgmPanel();
+        } else {
+          setBgmWidgetCollapsed(false);
+        }
+      });
       document.getElementById("bgmDockCollapse").addEventListener("click", () => setBgmWidgetCollapsed(true));
       const volSlider = document.getElementById("bgmVolumeSlider"), dockVol = document.getElementById("bgmDockVolume");
       volSlider.addEventListener("input", () => { const v = Number(volSlider.value); ensureBgmAudio().volume = v; dockVol.value = String(v); });
