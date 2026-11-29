@@ -2118,7 +2118,6 @@
       <div class="bgm-controls"><button type="button" id="bgmPrevBtn" class="btn-ghost" aria-label="이전 곡" title="이전 곡">|◀</button><button type="button" id="bgmPlayBtn" class="btn-butter" aria-label="재생 또는 일시정지" title="재생 / 일시정지">▶</button><button type="button" id="bgmNextBtn" class="btn-ghost" aria-label="다음 곡" title="다음 곡">▶|</button><button type="button" id="bgmStopBtn" class="btn-ghost" aria-label="정지" title="정지">■</button></div>
       <div class="bgm-volume-row"><span aria-hidden="true">♩</span><input type="range" id="bgmVolumeSlider" min="0" max="1" step="0.01" value="0.5" aria-label="음량 조절"><span aria-hidden="true">♫</span></div>
       <div id="bgmTrackList" class="bgm-list"></div>
-      <p id="bgmStatus" class="helper-note" role="status">관리자가 등록한 BGM이 없습니다.</p>
     </section>
   </div>
 
@@ -3760,10 +3759,10 @@
     }
     let bgmAudio = null, bgmCurrentIndex = -1;
     function ensureBgmAudio() {
-      if (!bgmAudio) { bgmAudio = new Audio(); bgmAudio.preload = "auto"; bgmAudio.volume = 0.5; bgmAudio.addEventListener("ended", () => stepBgmTrack(1)); bgmAudio.addEventListener("error", () => { document.getElementById("bgmStatus").textContent = "음원 재생에 실패했습니다. 파일 형식이나 링크를 확인해 주세요."; }); }
+      if (!bgmAudio) { bgmAudio = new Audio(); bgmAudio.preload = "auto"; bgmAudio.volume = 0.5; bgmAudio.addEventListener("ended", () => stepBgmTrack(1)); }
       return bgmAudio;
     }
-    function stopBgm() { if (bgmAudio) { bgmAudio.pause(); bgmAudio.currentTime = 0; } document.getElementById("bgmPlayBtn").textContent = "▶"; document.getElementById("bgmStatus").textContent = state.bgmPlaylist.length ? "재생 버튼 또는 목록에서 곡을 선택하세요." : "관리자가 등록한 BGM이 없습니다."; }
+    function stopBgm() { if (bgmAudio) { bgmAudio.pause(); bgmAudio.currentTime = 0; } document.getElementById("bgmPlayBtn").textContent = "▶"; }
     function renderBgmPlaylist() {
       const list = document.getElementById("bgmTrackList"); list.replaceChildren();
       state.bgmPlaylist.forEach((track, index) => {
@@ -3785,8 +3784,8 @@
       if (!state.bgmPlaylist.length) return; index = (index + state.bgmPlaylist.length) % state.bgmPlaylist.length;
       const track = state.bgmPlaylist[index], audio = ensureBgmAudio(); bgmCurrentIndex = index;
       if (audio.src !== track.url) audio.src = track.url; audio.loop = false;
-      try { await audio.play(); document.getElementById("bgmStatus").textContent = "음원 파일 재생 중"; }
-      catch (_) { document.getElementById("bgmStatus").textContent = fromClick ? "재생을 시작하지 못했습니다. 음원 파일이나 접근 권한을 확인하세요." : "브라우저가 자동재생을 차단했습니다. 재생 버튼을 눌러 시작하세요."; }
+      try { await audio.play(); }
+      catch (_) {}
       renderBgmPlaylist();
     }
     function stepBgmTrack(direction) { if (!state.bgmPlaylist.length) return; playBgmTrack((bgmCurrentIndex < 0 ? 0 : bgmCurrentIndex) + direction, true); }
@@ -5503,7 +5502,7 @@
       document.addEventListener("pointerdown", retryAutoplayOnFirstGesture, { once: true, capture: true });
       document.addEventListener("keydown", retryAutoplayOnFirstGesture, { once: true, capture: true });
       document.getElementById("bgmCloseBtn").addEventListener("click", () => toggleBgmPanel(false));
-      document.getElementById("bgmPlayBtn").addEventListener("click", async () => { const a = ensureBgmAudio(); if (a.paused) { if (bgmCurrentIndex < 0) await playBgmTrack(0, true); else { try { await a.play(); } catch (_) { document.getElementById("bgmStatus").textContent = "재생을 시작하지 못했습니다."; } } } else { a.pause(); } renderBgmPlaylist(); });
+      document.getElementById("bgmPlayBtn").addEventListener("click", async () => { const a = ensureBgmAudio(); if (a.paused) { if (bgmCurrentIndex < 0) await playBgmTrack(0, true); else { try { await a.play(); } catch (_) { } } } else { a.pause(); } renderBgmPlaylist(); });
       document.getElementById("bgmStopBtn").addEventListener("click", stopBgm);
       document.getElementById("bgmPrevBtn").addEventListener("click", () => stepBgmTrack(-1));
       document.getElementById("bgmNextBtn").addEventListener("click", () => stepBgmTrack(1));
