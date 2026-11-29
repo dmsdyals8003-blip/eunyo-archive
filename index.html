@@ -3495,10 +3495,7 @@
       }
       text = text.replace(/(?:^|[\s(])@[A-Za-z0-9_.-]+(?:@[A-Za-z0-9.-]+)?/g, " ");
       text = text.replace(/[ 	]{2,}/g, " ");
-      text = text.replace(/
-{3,}/g, "
-
-");
+      text = text.replace(/\n{3,}/g, "\n\n");
       return text.trim();
     }
 
@@ -3507,11 +3504,9 @@
       if (!/<[a-z][\s\S]*>/i.test(htmlOrText)) return String(htmlOrText).trim();
       const div = document.createElement("div");
       div.innerHTML = htmlOrText;
-      div.querySelectorAll("br").forEach((br) => br.replaceWith("
-"));
+      div.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
       div.querySelectorAll("p").forEach((p) => {
-        p.after(document.createTextNode("
-"));
+        p.after(document.createTextNode("\n"));
       });
       return (div.textContent || "").trim();
     }
@@ -4588,14 +4583,10 @@
 
     function formatRichTextHtml(rawText) {
       let safe = escapeHtml(rawText || "");
-      safe = safe.replace(/\*\*\*([^
-*]+?)\)\)\*\*\*/g, "<strong><em>$1</em></strong>");
-      safe = safe.replace(/\*\*\*([^
-*]+?)\*\*\*/g, "<strong><em>$1</em></strong>");
-      safe = safe.replace(/\*\*([^
-*]+?)\*\*/g, "<strong>$1</strong>");
-      safe = safe.replace(/\*([^
-*]+?)\*/g, "<em>$1</em>");
+      safe = safe.replace(/\*([^\n*]+?)\*/g, "<strong><em>$1</em></strong>");
+      safe = safe.replace(/\*([^\n*]+?)\*/g, "<strong><em>$1</em></strong>");
+      safe = safe.replace(/\*([^\n*]+?)\*/g, "<strong>$1</strong>");
+      safe = safe.replace(/\*([^\n*]+?)\*/g, "<em>$1</em>");
       return safe;
     }
 
