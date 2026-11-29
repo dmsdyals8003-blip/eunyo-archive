@@ -1,68 +1,68 @@
 /* Eunyo Archive 푸시 알림 서비스 워커 (firebase-messaging-sw.js) */
 /* GitHub Pages 저장소 루트(./firebase-messaging-sw.js)에 index.html과 함께 배치하세요. */
 
-importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js");
-importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js");
-
-const DEFAULT_FB_CONFIG = {
-  apiKey: "AIzaSyBaa3AYh9tjPz5FeZVu_18DcfjPfLANCjc",
-  authDomain: "eunyo-archive.firebaseapp.com",
-  projectId: "eunyo-archive",
-  storageBucket: "eunyo-archive.firebasestorage.app",
-  messagingSenderId: "1041451629569",
-  appId: "1:1041451629569:web:07d97be8fd69ec8a35d400"
-};
+// FCM도 표준 Push API로 수신합니다. SDK의 자동 알림과 중복 표시하지 않습니다.
+const NEW_POST_NOTIFICATION = "Eunyo Archive 새 글 도착";
+const PREFS_CACHE = "eunyo-push-prefs-v1";
+const PREFS_URL = new URL("./__push_prefs__", self.registration.scope).href;
 
 let pushPrefs = {
-  displayMode: "preview", // "preview" | "name_only" | "hidden"
+  displayMode: "popup", // "popup" | "topbar"
   showBadge: true,
   silentMode: false
 };
 
-try {
-  if (firebase.apps.length === 0) {
-    firebase.initializeApp(DEFAULT_FB_CONFIG);
-  }
-} catch (_) {}
+self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+function normalizePushPrefs(input = {}) {
+  return {
+    displayMode: input.displayMode === "topbar" ? "topbar" : "popup",
+    showBadge: input.showBadge !== false,
+    silentMode: Boolean(input.silentMode)
+  };
+}
+
+// 서비스 워커가 종료됐다 다시 시작돼도 기기의 설정을 유지합니다.
+let prefsUpdate = (async () => {
+  try {
+    const response = await (await caches.open(PREFS_CACHE)).match(PREFS_URL);
+    if (response) pushPrefs = normalizePushPrefs(await response.json());
+  } catch (_) {}
+})();
 
 self.addEventListener("message", (event) => {
   const data = event?.data;
   if (!data || typeof data !== "object") return;
   if (data.type === "EUNYO_PUSH_PREFS" && data.prefs) {
-    pushPrefs = {
-      ...pushPrefs,
-      ...data.prefs
-    };
+    prefsUpdate = prefsUpdate.then(async () => {
+      pushPrefs = normalizePushPrefs(data.prefs);
+      try {
+        const cache = await caches.open(PREFS_CACHE);
+        await cache.put(PREFS_URL, new Response(JSON.stringify(pushPrefs), {
+          headers: { "Content-Type": "application/json" }
+        }));
+      } catch (_) {}
+    });
+    event.waitUntil(prefsUpdate);
   }
 });
 
 function formatNotificationPayload(rawData = {}) {
-  const sender = rawData.senderName || rawData.title || "상대";
-  const threadName = rawData.threadTitle || rawData.channelTitle || "타래";
-  const bodyText = rawData.body || rawData.text || "";
-  const mode = rawData.displayMode || pushPrefs.displayMode || "preview";
-  const silent = typeof rawData.silent === "boolean" ? rawData.silent : Boolean(pushPrefs.silentMode);
-  const unreadCount = Number(rawData.unreadCount || 0);
-
-  let title = `${sender} · ${threadName}`;
-  let body = bodyText || "새 글이 도착했습니다.";
-
-  if (mode === "name_only") {
-    title = `${sender} · ${threadName}`;
-    body = "새 글이 왔습니다";
-  } else if (mode === "hidden") {
-    title = "EUNYO ARCHIVE";
-    body = "새 글이 도착했습니다";
-  } else {
-    body = bodyText ? `"${bodyText}"` : "새 글이 도착했습니다.";
-  }
-
+  const count = Number(rawData.unreadCount);
+  let url = self.registration.scope;
+  try {
+    const candidate = new URL(rawData.url || "./", self.registration.scope);
+    if (candidate.origin === self.location.origin) url = candidate.href;
+  } catch (_) {}
   return {
-    title,
-    body,
-    silent,
-    unreadCount,
-    url: rawData.url || "./"
+    title: NEW_POST_NOTIFICATION,
+    body: "",
+    silent: pushPrefs.silentMode,
+    renotify: pushPrefs.displayMode === "popup",
+    requireInteraction: pushPrefs.displayMode === "popup",
+    unreadCount: Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 1,
+    url
   };
 }
 
@@ -83,6 +83,7 @@ self.addEventListener("push", (event) => {
     try {
       const json = event.data.json();
       payloadData = {
+        ...json,
         ...(json.data || {}),
         ...(json.notification || {})
       };
@@ -91,29 +92,39 @@ self.addEventListener("push", (event) => {
     }
   }
 
-  const formatted = formatNotificationPayload(payloadData);
   event.waitUntil(
-    Promise.all([
-      self.registration.showNotification(formatted.title, {
-        body: formatted.body,
-        silent: formatted.silent,
-        tag: payloadData.tag || "eunyo-archive-new-post",
-        data: { url: formatted.url }
-      }),
-      applyAppBadge(formatted.unreadCount || 1)
-    ])
+    (async () => {
+      await prefsUpdate;
+      const formatted = formatNotificationPayload(payloadData);
+      await Promise.all([
+        self.registration.showNotification(formatted.title, {
+          body: formatted.body,
+          silent: formatted.silent,
+          renotify: formatted.renotify,
+          requireInteraction: formatted.requireInteraction,
+          tag: "eunyo-archive-new-post",
+          data: { url: formatted.url }
+        }),
+        applyAppBadge(formatted.unreadCount)
+      ]);
+    })()
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || "./";
+  let targetUrl = self.registration.scope;
+  try {
+    const candidate = new URL(event.notification?.data?.url || "./", self.registration.scope);
+    if (candidate.origin === self.location.origin) targetUrl = candidate.href;
+  } catch (_) {}
   event.waitUntil(
     (async () => {
+      await prefsUpdate;
       await applyAppBadge(0);
       const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of clientList) {
-        if ("focus" in client) {
+        if (client.url.startsWith(self.registration.scope) && "focus" in client) {
           await client.focus();
           return;
         }

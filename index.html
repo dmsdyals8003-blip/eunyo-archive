@@ -105,6 +105,14 @@
     .alert-banner.top-only {
       border-color: var(--border-soft);
       background: rgba(255, 250, 252, 0.96);
+      border-radius: 0 0 12px 12px;
+      box-shadow: none;
+      padding: 8px 14px;
+    }
+
+    .alert-banner-wrap.topbar {
+      top: var(--safe-top);
+      width: 100%;
     }
 
     @keyframes slideDown {
@@ -1335,10 +1343,18 @@
       }
 
       #mobileActiveThreadTitle {
+        flex: 1 1 0;
+        min-width: 0;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         max-width: 55vw;
+      }
+
+      #mobileThreadListBtn,
+      #mobileDeleteThreadBtn {
+        flex: 0 0 auto;
+        white-space: nowrap;
       }
 
       .message-scroll {
@@ -1687,6 +1703,39 @@
       font-weight: 700;
     }
 
+    .bgm-widget {
+      position: fixed;
+      right: 12px;
+      bottom: calc(96px + var(--safe-bottom));
+      z-index: 1000;
+      max-width: calc(100vw - 24px);
+    }
+
+    .bgm-toggle {
+      display: block;
+      margin-left: auto;
+      box-shadow: var(--shadow-md);
+    }
+
+    .bgm-panel {
+      width: 288px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100dvh - 180px);
+      overflow-y: auto;
+      margin-top: 8px;
+      padding: 12px;
+      border: 1px solid var(--border-soft);
+      border-radius: 14px;
+      background: #fff8fa;
+      box-shadow: var(--shadow-md);
+    }
+
+    .bgm-panel .input-box { width: 100%; margin-bottom: 8px; }
+    .bgm-controls { display: flex; gap: 6px; flex-wrap: wrap; }
+    .bgm-controls button { flex: 1; white-space: nowrap; }
+    .bgm-player iframe { display: block; width: 100%; height: 200px; border: 0; margin-top: 10px; }
+    .bgm-editor-row { display: grid; gap: 6px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-soft); }
+    .bgm-editor-row button { justify-self: end; }
   </style>
 </head>
 <body>
@@ -1744,6 +1793,7 @@
         <button type="button" id="adminFirebaseBtn" class="btn-butter">Firebase 연동</button>
         <button type="button" id="adminSyncConfigBtn" class="btn-ghost">실시간 알림 연동</button>
         <button type="button" id="adminPwChangeBtn" class="btn-ghost">관리자 암호 변경</button>
+        <button type="button" id="adminBgmBtn" class="btn-ghost">BGM 설정</button>
         <button type="button" id="adminLogoutBtn" class="btn-danger">관리자 로그아웃</button>
         <button type="button" id="adminToGateBtn" class="btn-ghost">초기 화면</button>
       </div>
@@ -1919,6 +1969,20 @@
     </div>
   </section>
 
+  <aside id="bgmWidget" class="bgm-widget" aria-label="BGM 플레이어">
+    <button type="button" id="bgmToggleBtn" class="btn-butter bgm-toggle" aria-expanded="false" aria-controls="bgmPanel">♫ BGM 열기</button>
+    <div id="bgmPanel" class="bgm-panel hidden">
+      <label class="field-label" for="bgmTrackSelect">BGM 목록</label>
+      <select id="bgmTrackSelect" class="input-box"></select>
+      <div class="bgm-controls">
+        <button type="button" id="bgmPlayBtn" class="btn-butter">재생</button>
+        <button type="button" id="bgmStopBtn" class="btn-ghost">정지</button>
+      </div>
+      <div id="bgmPlayer" class="bgm-player"></div>
+      <p id="bgmStatus" class="helper-note" role="status">관리자가 등록한 BGM이 없습니다.</p>
+    </div>
+  </aside>
+
   <!-- 이미지 확대 라이트박스 -->
   <div id="imageLightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="이미지 크게 보기">
     <div class="lightbox-card">
@@ -2008,7 +2072,7 @@
 
     const recentlyDeletedChannelIds = new Set();
     const PUSH_PREFS_DEFAULT = {
-      displayMode: "preview",
+      displayMode: "popup",
       showBadge: true,
       silentMode: false,
       vapidKey: ""
@@ -2023,6 +2087,8 @@
       threadFilter: "",
       notifMode: "popup",
       pushPrefs: { ...PUSH_PREFS_DEFAULT },
+      pushVapidKey: "",
+      bgmPlaylist: [],
       firebaseConfig: null,
       firebaseCollection: "eunyo_archive_channels",
       syncConfig: {
@@ -2356,6 +2422,18 @@
                   memoryMeta.adminPassword = mData.adminPassword;
                   writeLsMeta(memoryMeta);
                   idbSetMeta("adminPassword", mData.adminPassword).catch(() => {});
+                }
+                if (mData && typeof mData.pushVapidKey === "string") {
+                  state.pushVapidKey = mData.pushVapidKey;
+                  setLocalMeta("pushVapidKey", state.pushVapidKey).catch(() => {});
+                }
+                if (mData && Array.isArray(mData.bgmPlaylist)) {
+                  const playlist = normalizeBgmPlaylist(mData.bgmPlaylist);
+                  if (JSON.stringify(playlist) !== JSON.stringify(state.bgmPlaylist)) {
+                    state.bgmPlaylist = playlist;
+                    renderBgmPlaylist();
+                  }
+                  setLocalMeta("bgmPlaylist", playlist).catch(() => {});
                 }
                 return;
               }
@@ -2780,12 +2858,16 @@
       return null;
     }
 
-    async function setMeta(key, value) {
+    async function setLocalMeta(key, value) {
       memoryMeta[key] = value;
       writeLsMeta(memoryMeta);
       try {
         await idbSetMeta(key, value);
       } catch (_) {}
+    }
+
+    async function setMeta(key, value) {
+      await setLocalMeta(key, value);
       await pushMetaToFirestore(key, value);
     }
 
@@ -2795,6 +2877,7 @@
         exportedAt: new Date().toISOString(),
         channels: state.channels,
         notifMode: state.notifMode,
+        bgmPlaylist: state.bgmPlaylist,
         syncConfig: state.syncConfig
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -2853,6 +2936,11 @@
         state.syncConfig = parsed.syncConfig;
         await setMeta("syncConfig", state.syncConfig);
       }
+      if (state.isAdminAuthenticated && Array.isArray(parsed?.bgmPlaylist)) {
+        state.bgmPlaylist = normalizeBgmPlaylist(parsed.bgmPlaylist);
+        await setMeta("bgmPlaylist", state.bgmPlaylist);
+        renderBgmPlaylist();
+      }
       state.channels = (await loadPersistedChannels()).sort(
         (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
       );
@@ -2864,6 +2952,55 @@
     // =========================================================================
     let realtimeTimer = null;
     let bannerTimeout = null;
+    const NEW_POST_NOTIFICATION = "Eunyo Archive 새 글 도착";
+
+    function normalizePushPrefs(input = {}) {
+      return {
+        ...PUSH_PREFS_DEFAULT,
+        ...input,
+        displayMode: input.displayMode === "topbar" ? "topbar" : "popup"
+      };
+    }
+
+    async function syncPushPrefsToWorker(prefs) {
+      if (!("serviceWorker" in navigator)) return;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration("./");
+        (reg?.active || reg?.waiting)?.postMessage({ type: "EUNYO_PUSH_PREFS", prefs });
+      } catch (_) {}
+    }
+
+    async function savePushPreferences(prefsInput) {
+      const prefs = normalizePushPrefs(prefsInput);
+      state.pushPrefs = prefs;
+      await setLocalMeta("pushPrefs", prefs);
+      await syncPushPrefsToWorker(prefs);
+      if (!prefs.showBadge) await syncUnreadBadgeCount(0);
+      const deviceId = await getMeta("pushDeviceId", "");
+      const device = readLocalPushDevices().find((item) => item.id === deviceId);
+      if (device) {
+        await savePushDeviceSubscription({ ...device, displayMode: prefs.displayMode, showBadge: prefs.showBadge, silentMode: prefs.silentMode });
+      }
+    }
+
+    async function showSystemNewPostNotification(prefs, registration = null) {
+      const options = {
+        body: "",
+        silent: Boolean(prefs.silentMode),
+        tag: "eunyo-archive-new-post",
+        renotify: prefs.displayMode === "popup",
+        requireInteraction: prefs.displayMode === "popup",
+        data: { url: "./" }
+      };
+      try {
+        const reg = registration || await navigator.serviceWorker?.getRegistration("./");
+        if (reg) {
+          await reg.showNotification(NEW_POST_NOTIFICATION, options);
+          return;
+        }
+      } catch (_) {}
+      new Notification(NEW_POST_NOTIFICATION, options);
+    }
 
     function playGentleChime() {
       try {
@@ -2887,17 +3024,18 @@
 
     function triggerIncomingThreadNotification(threadId, senderName, textPreview) {
       if (!state.activeChannelId) return;
-      const mode = state.notifMode === "silent" ? "silent" : "popup";
-      if (mode === "silent") return;
+      const prefs = normalizePushPrefs(state.pushPrefs);
+      const mode = prefs.displayMode;
 
       const ch = getActiveChannel();
       const th = ch?.threads?.find((t) => t.id === threadId);
       const isCurrentThread = state.activeThreadId === threadId;
 
       const wrap = document.getElementById("alertBannerWrap");
+      wrap.classList.toggle("topbar", mode === "topbar");
       wrap.innerHTML = "";
       const banner = document.createElement("div");
-      banner.className = "alert-banner";
+      banner.className = "alert-banner" + (mode === "topbar" ? " top-only" : "");
       if (!isCurrentThread && th) {
         banner.style.cursor = "pointer";
         banner.addEventListener("click", () => {
@@ -2919,15 +3057,9 @@
       textCol.style.minWidth = "0";
       const titleEl = document.createElement("div");
       titleEl.className = "alert-title";
-      titleEl.textContent = isCurrentThread
-        ? `${senderName}님의 새 메시지`
-        : `${senderName}님의 새 메시지 (${th?.title || "다른 타래"})`;
-      const descEl = document.createElement("div");
-      descEl.className = "alert-desc";
-      descEl.textContent = textPreview || "새 대화가 이어써졌습니다.";
+      titleEl.textContent = NEW_POST_NOTIFICATION;
 
       textCol.appendChild(titleEl);
-      textCol.appendChild(descEl);
       left.appendChild(dot);
       left.appendChild(textCol);
 
@@ -2935,7 +3067,10 @@
       closeBtn.type = "button";
       closeBtn.className = "alert-close";
       closeBtn.textContent = "닫기";
-      closeBtn.addEventListener("click", () => wrap.classList.add("hidden"));
+      closeBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        wrap.classList.add("hidden");
+      });
 
       banner.appendChild(left);
       banner.appendChild(closeBtn);
@@ -2947,18 +3082,14 @@
         wrap.classList.add("hidden");
       }, mode === "popup" ? 4500 : 3000);
 
-      if (mode === "popup") {
+      if (!prefs.silentMode) {
         playGentleChime();
         if (navigator.vibrate) {
           try { navigator.vibrate([60, 40, 60]); } catch (_) {}
         }
-        if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
-          try {
-            new Notification(`${senderName} · Eunyo Archive`, {
-              body: textPreview || "접속 중인 타래에 새 메시지가 이어써졌습니다."
-            });
-          } catch (_) {}
-        }
+      }
+      if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+        showSystemNewPostNotification(prefs).catch(() => {});
       }
     }
 
@@ -3153,15 +3284,35 @@
       }
       try {
         const reg = await navigator.serviceWorker.register("./firebase-messaging-sw.js", { scope: "./" });
-        await navigator.serviceWorker.ready;
+        if (!reg.active) {
+          await new Promise((resolve, reject) => {
+            const worker = reg.installing || reg.waiting;
+            if (!worker) { reject(new Error("서비스 워커를 준비하지 못했습니다.")); return; }
+            const finish = () => {
+              if (worker.state !== "activated" && worker.state !== "redundant") return;
+              clearTimeout(timeout);
+              worker.removeEventListener("statechange", finish);
+              if (worker.state === "activated") resolve();
+              else reject(new Error("서비스 워커 설치에 실패했습니다."));
+            };
+            const timeout = setTimeout(() => {
+              worker.removeEventListener("statechange", finish);
+              reject(new Error("서비스 워커 준비 시간이 초과되었습니다. 다시 시도해 주세요."));
+            }, 10000);
+            worker.addEventListener("statechange", finish);
+            finish();
+          });
+        }
         return reg;
-      } catch (_) {
-        return await navigator.serviceWorker.ready;
+      } catch (error) {
+        const existing = await navigator.serviceWorker.getRegistration("./");
+        if (existing?.active) return existing;
+        throw error;
       }
     }
 
     async function enableMobilePushNotifications(prefsInput) {
-      const prefs = { ...PUSH_PREFS_DEFAULT, ...prefsInput };
+      const prefs = normalizePushPrefs(prefsInput);
       const devInfo = detectMobileDeviceInfo();
 
       if (!("Notification" in window)) {
@@ -3183,8 +3334,8 @@
           const appInst = firebase.apps.find((a) => a.name === appName) || firebase.initializeApp(fbCfg, appName);
           const messaging = appInst.messaging();
           const tokenOpts = { serviceWorkerRegistration: swReg };
-          if (prefs.vapidKey && prefs.vapidKey.trim()) {
-            tokenOpts.vapidKey = prefs.vapidKey.trim();
+          if (state.pushVapidKey && state.pushVapidKey.trim()) {
+            tokenOpts.vapidKey = state.pushVapidKey.trim();
           }
           fcmToken = await messaging.getToken(tokenOpts);
         } catch (fcmErr) {
@@ -3206,10 +3357,9 @@
         silentMode: Boolean(prefs.silentMode)
       };
 
-      state.pushPrefs = prefs;
-      await setMeta("pushPrefs", prefs);
+      await setLocalMeta("pushDeviceId", record.id);
       await savePushDeviceSubscription(record);
-      await syncUnreadBadgeCount(prefs.showBadge ? 1 : 0);
+      await savePushPreferences(prefs);
 
       if (swReg?.active) {
         swReg.active.postMessage({
@@ -3222,7 +3372,7 @@
     }
 
     async function runDevicePushCheck(prefsInput) {
-      const prefs = { ...PUSH_PREFS_DEFAULT, ...prefsInput };
+      const prefs = normalizePushPrefs(prefsInput);
       const devInfo = detectMobileDeviceInfo();
       const permission = ("Notification" in window) ? Notification.permission : "unsupported";
       let swStatus = "미등록";
@@ -3245,28 +3395,8 @@
           : "아직 안 물어봄";
 
       if (permission === "granted" && swReg) {
-        const previewText =
-          prefs.displayMode === "hidden"
-            ? "새 글이 도착했습니다"
-            : prefs.displayMode === "name_only"
-            ? "상대 · 새 글이 왔습니다"
-            : '상대 · "기기 알림 테스트 메시지입니다."';
-
-        try {
-          await swReg.showNotification("Eunyo Archive · 새 글 알림 확인", {
-            body: previewText,
-            silent: Boolean(prefs.silentMode),
-            tag: "eunyo-push-check",
-            icon: "./icons/icon-192.png"
-          });
-        } catch (_) {
-          try {
-            new Notification("Eunyo Archive · 새 글 알림 확인", {
-              body: previewText,
-              silent: Boolean(prefs.silentMode)
-            });
-          } catch (__) {}
-        }
+        await syncPushPrefsToWorker(prefs);
+        try { await showSystemNewPostNotification(prefs, swReg); } catch (_) {}
       }
 
       return {
@@ -3278,7 +3408,7 @@
     }
 
     function openPushSettingsModal() {
-      const prefs = { ...PUSH_PREFS_DEFAULT, ...(state.pushPrefs || {}) };
+      const prefs = normalizePushPrefs(state.pushPrefs);
       const devInfo = detectMobileDeviceInfo();
       const curPerm = ("Notification" in window) ? Notification.permission : "unsupported";
       const curPermLabel =
@@ -3292,47 +3422,41 @@
           </p>
 
           <div class="modal-section" style="margin-bottom:14px;">
-            <div style="font-size:12px;font-weight:700;color:var(--text-sub);margin-bottom:10px;">알림에 보일 내용</div>
+            <div style="font-size:12px;font-weight:700;color:var(--text-sub);margin-bottom:10px;">알림 표시 방식</div>
 
             <label style="display:flex;align-items:flex-start;gap:10px;padding:8px 4px;cursor:pointer;">
-              <input type="radio" name="pushDisplayMode" value="preview" ${prefs.displayMode === "preview" ? "checked" : ""} style="margin-top:3px;" />
+              <input type="radio" name="pushDisplayMode" value="popup" ${prefs.displayMode === "popup" ? "checked" : ""} style="margin-top:3px;" />
               <div>
-                <div style="font-size:13.5px;font-weight:700;">이름 + 내용 미리보기</div>
-                <div style="font-size:12px;color:var(--text-sub);">상대 · 타래 이름 / "새 글 내용이 여기에 보입니다."</div>
+                <div style="font-size:13.5px;font-weight:700;">팝업 알림</div>
+                <div style="font-size:12px;color:var(--text-sub);">화면 위에 알림 카드를 띄웁니다.</div>
               </div>
             </label>
 
             <label style="display:flex;align-items:flex-start;gap:10px;padding:8px 4px;cursor:pointer;border-top:1px solid #f7e6ec;">
-              <input type="radio" name="pushDisplayMode" value="name_only" ${prefs.displayMode === "name_only" ? "checked" : ""} style="margin-top:3px;" />
+              <input type="radio" name="pushDisplayMode" value="topbar" ${prefs.displayMode === "topbar" ? "checked" : ""} style="margin-top:3px;" />
               <div>
-                <div style="font-size:13.5px;font-weight:700;">이름만</div>
-                <div style="font-size:12px;color:var(--text-sub);">상대 · 타래 이름 / 새 글이 왔습니다</div>
+                <div style="font-size:13.5px;font-weight:700;">상단바 알림</div>
+                <div style="font-size:12px;color:var(--text-sub);">화면 맨 위에 작은 알림 바를 표시합니다.</div>
               </div>
             </label>
 
-            <label style="display:flex;align-items:flex-start;gap:10px;padding:8px 4px;cursor:pointer;border-top:1px solid #f7e6ec;">
-              <input type="radio" name="pushDisplayMode" value="hidden" ${prefs.displayMode === "hidden" ? "checked" : ""} style="margin-top:3px;" />
-              <div>
-                <div style="font-size:13.5px;font-weight:700;">내용 숨기기</div>
-                <div style="font-size:12px;color:var(--text-sub);">EUNYO ARCHIVE / 새 글이 도착했습니다</div>
-              </div>
-            </label>
+            <p class="helper-note">알림 문구: Eunyo Archive 새 글 도착<br />앱 밖에서 받는 알림의 표시 위치는 기기 설정에 따라 달라질 수 있습니다.</p>
 
             <label style="display:flex;align-items:center;gap:10px;padding:10px 4px 6px;cursor:pointer;border-top:1px solid #f7e6ec;">
               <input type="checkbox" id="pushShowBadgeCheck" ${prefs.showBadge ? "checked" : ""} />
-              <span style="font-size:13px;font-weight:700;">앱 아이콘에 안 읽은 글 숫자 표시</span>
+              <span style="font-size:13px;font-weight:700;">앱 아이콘 배지 표시</span>
             </label>
 
             <label style="display:flex;align-items:center;gap:10px;padding:8px 4px 2px;cursor:pointer;border-top:1px solid #f7e6ec;">
               <input type="checkbox" id="pushSilentModeCheck" ${prefs.silentMode ? "checked" : ""} />
-              <span style="font-size:13px;font-weight:700;">소리·진동 없이 조용히 받기</span>
+              <span style="font-size:13px;font-weight:700;">무음 알림</span>
             </label>
           </div>
 
-          <div class="field-group" style="margin-bottom:12px;">
+          ${state.isAdminAuthenticated ? `<div class="field-group" style="margin-bottom:12px;">
             <label class="field-label" for="pushVapidKeyInput">FCM 웹 푸시 인증서 (VAPID Public Key · 선택/권장)</label>
-            <input id="pushVapidKeyInput" type="text" class="input-box" value="${escapeHtml(prefs.vapidKey || "")}" placeholder="Firebase 콘솔 → 클라우드 메시징 → 키 쌍 공개 키" />
-          </div>
+            <input id="pushVapidKeyInput" type="text" class="input-box" value="${escapeHtml(state.pushVapidKey || "")}" placeholder="Firebase 콘솔 → 클라우드 메시징 → 키 쌍 공개 키" />
+          </div>` : ""}
 
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             <button type="button" id="pushEnableBtn" class="btn-primary" style="width:auto;padding:10px 18px;">알림 켜기</button>
@@ -3362,16 +3486,9 @@
             label: "설정 저장",
             className: "btn-butter",
             onClick: async () => {
-              const selectedMode = document.querySelector('input[name="pushDisplayMode"]:checked')?.value || "preview";
-              const nextPrefs = {
-                displayMode: selectedMode,
-                showBadge: Boolean(document.getElementById("pushShowBadgeCheck")?.checked),
-                silentMode: Boolean(document.getElementById("pushSilentModeCheck")?.checked),
-                vapidKey: (document.getElementById("pushVapidKeyInput")?.value || "").trim()
-              };
-              state.pushPrefs = nextPrefs;
-              await setMeta("pushPrefs", nextPrefs);
-              await syncUnreadBadgeCount(nextPrefs.showBadge ? 1 : 0);
+              const nextPrefs = collectFormPrefs();
+              await saveAdminVapidKey();
+              await savePushPreferences(nextPrefs);
               closeModal();
             }
           },
@@ -3380,11 +3497,16 @@
       });
 
       const collectFormPrefs = () => ({
-        displayMode: document.querySelector('input[name="pushDisplayMode"]:checked')?.value || "preview",
+        displayMode: document.querySelector('input[name="pushDisplayMode"]:checked')?.value || "popup",
         showBadge: Boolean(document.getElementById("pushShowBadgeCheck")?.checked),
-        silentMode: Boolean(document.getElementById("pushSilentModeCheck")?.checked),
-        vapidKey: (document.getElementById("pushVapidKeyInput")?.value || "").trim()
+        silentMode: Boolean(document.getElementById("pushSilentModeCheck")?.checked)
       });
+      const saveAdminVapidKey = async () => {
+        const input = document.getElementById("pushVapidKeyInput");
+        if (!state.isAdminAuthenticated || !input) return;
+        state.pushVapidKey = input.value.trim();
+        await setMeta("pushVapidKey", state.pushVapidKey);
+      };
 
       const renderDevicesUi = async () => {
         const listEl = document.getElementById("pushDevicesList");
@@ -3432,9 +3554,9 @@
       };
 
       setTimeout(async () => {
-        await renderDevicesUi();
+        renderDevicesUi().catch(() => {});
         try {
-          const swReg = await getServiceWorkerRegistrationForPush();
+          const swReg = await navigator.serviceWorker?.getRegistration("./");
           const diagEl = document.getElementById("pushDiagFooter");
           const permNow = ("Notification" in window) ? Notification.permission : "unsupported";
           const permTxtNow = permNow === "granted" ? "허용됨" : permNow === "denied" ? "차단됨" : "아직 안 물어봄";
@@ -3450,13 +3572,17 @@
             msgEl.textContent = "알림 권한 및 기기 구독을 등록하는 중입니다...";
           }
           try {
-            const res = await enableMobilePushNotifications(collectFormPrefs());
+            const nextPrefs = collectFormPrefs();
+            const vapidInput = document.getElementById("pushVapidKeyInput");
+            if (state.isAdminAuthenticated && vapidInput) state.pushVapidKey = vapidInput.value.trim();
+            const res = await enableMobilePushNotifications(nextPrefs);
+            await saveAdminVapidKey();
             await renderDevicesUi();
             if (msgEl) {
               msgEl.style.color = "#3c7a4c";
               msgEl.textContent = res.fcmToken
                 ? "이 기기의 새 글 푸시 알림이 활성화되었습니다."
-                : "브라우저 알림 권한 및 기기가 등록되었습니다. (FCM 토큰은 VAPID 키/백엔드 설정 시 발송에 사용됩니다.)";
+                : "알림 권한은 허용됐지만 푸시 연결이 완료되지 않았습니다. 관리자에게 연결 설정을 확인해 주세요.";
             }
           } catch (err) {
             if (msgEl) {
@@ -3484,6 +3610,126 @@
     // =========================================================================
     // 4. 텍스트 정제 (@아이디 자동 제거) & 마스토돈 아카이브 파서
     // =========================================================================
+    function parseYoutubeVideoId(value) {
+      try {
+        const url = new URL(String(value).trim());
+        if (url.protocol !== "https:" || url.username || url.password) return "";
+        const host = url.hostname.toLowerCase();
+        let id = "";
+        if (host === "youtu.be") id = url.pathname.split("/")[1];
+        else if (["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "www.youtube-nocookie.com"].includes(host)) {
+          id = url.pathname === "/watch" ? url.searchParams.get("v") : /^\/(embed|shorts|live)\//.test(url.pathname) ? url.pathname.split("/")[2] : "";
+        }
+        return /^[A-Za-z0-9_-]{11}$/.test(id || "") ? id : "";
+      } catch (_) { return ""; }
+    }
+
+    function normalizeBgmPlaylist(list) {
+      if (!Array.isArray(list)) return [];
+      return list.slice(0, 40).flatMap((track) => {
+        const videoId = parseYoutubeVideoId(track?.url);
+        const title = String(track?.title || "").trim().slice(0, 120);
+        if (!videoId || !title) return [];
+        return [{ title, artist: String(track.artist || "").trim().slice(0, 120), url: `https://www.youtube.com/watch?v=${videoId}`, videoId }];
+      });
+    }
+
+    function stopBgm() {
+      document.getElementById("bgmPlayer").replaceChildren();
+      document.getElementById("bgmStatus").textContent = state.bgmPlaylist.length ? "재생할 곡을 고른 뒤 재생을 눌러 주세요." : "관리자가 등록한 BGM이 없습니다.";
+    }
+
+    function renderBgmPlaylist() {
+      const select = document.getElementById("bgmTrackSelect");
+      const previous = select.value;
+      select.replaceChildren();
+      state.bgmPlaylist.forEach((track, index) => {
+        const option = document.createElement("option");
+        option.value = String(index);
+        option.textContent = track.artist ? `${track.title} · ${track.artist}` : track.title;
+        select.appendChild(option);
+      });
+      if (!state.bgmPlaylist.length) {
+        const option = document.createElement("option");
+        option.textContent = "등록된 BGM 없음";
+        select.appendChild(option);
+      } else if (Number(previous) < state.bgmPlaylist.length) select.value = previous || "0";
+      select.disabled = !state.bgmPlaylist.length;
+      document.getElementById("bgmPlayBtn").disabled = !state.bgmPlaylist.length;
+      document.getElementById("bgmStopBtn").disabled = !state.bgmPlaylist.length;
+      stopBgm();
+    }
+
+    function playSelectedBgm() {
+      const track = state.bgmPlaylist[Number(document.getElementById("bgmTrackSelect").value)];
+      if (!track) return;
+      const iframe = document.createElement("iframe");
+      const params = new URLSearchParams({ autoplay: "1", playsinline: "1", rel: "0", loop: "1", playlist: track.videoId });
+      iframe.src = `https://www.youtube-nocookie.com/embed/${track.videoId}?${params}`;
+      iframe.title = `${track.title}${track.artist ? ` · ${track.artist}` : ""} BGM`;
+      iframe.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+      iframe.referrerPolicy = "strict-origin-when-cross-origin";
+      document.getElementById("bgmPlayer").replaceChildren(iframe);
+      document.getElementById("bgmStatus").textContent = "선택한 곡을 반복 재생합니다. 재생되지 않으면 영상의 재생 버튼을 눌러 주세요. 숨기면 재생이 멈춥니다.";
+    }
+
+    function openBgmSettingsModal() {
+      if (!state.isAdminAuthenticated) return;
+      openModal({
+        title: "BGM 목록 설정",
+        bodyHtml: `<p class="panel-desc">곡의 제목, 가수, 유튜브 링크를 등록하세요. 최대 40곡까지 등록할 수 있습니다.</p>
+          <div id="bgmEditorRows"></div>
+          <button type="button" id="bgmAddTrackBtn" class="btn-ghost">곡 추가</button>
+          <p id="bgmEditorError" class="error-msg" role="alert"></p>`,
+        footerButtons: [
+          { label: "취소", className: "btn-ghost", onClick: closeModal },
+          { label: "저장", className: "btn-butter", onClick: async () => {
+            if (!state.isAdminAuthenticated) return;
+            const tracks = [];
+            for (const row of document.querySelectorAll("#bgmEditorRows .bgm-editor-row")) {
+              const title = row.querySelector('[name="bgmTitle"]').value.trim();
+              const artist = row.querySelector('[name="bgmArtist"]').value.trim();
+              const url = row.querySelector('[name="bgmUrl"]').value.trim();
+              if (!title && !artist && !url) continue;
+              if (!title || !parseYoutubeVideoId(url)) {
+                document.getElementById("bgmEditorError").textContent = `${tracks.length + 1}번째 곡의 제목과 올바른 유튜브 동영상 링크를 입력해 주세요.`;
+                return;
+              }
+              tracks.push({ title, artist, url });
+            }
+            state.bgmPlaylist = normalizeBgmPlaylist(tracks);
+            await setMeta("bgmPlaylist", state.bgmPlaylist);
+            renderBgmPlaylist();
+            closeModal();
+          } }
+        ]
+      });
+      let nextRowId = 0;
+      const appendRow = (track = {}) => {
+        const rows = document.getElementById("bgmEditorRows");
+        if (rows.children.length >= 40) return;
+        const id = ++nextRowId;
+        const row = document.createElement("div");
+        row.className = "bgm-editor-row";
+        row.innerHTML = `<label class="field-label" for="bgmTitle${id}">제목</label>
+          <input id="bgmTitle${id}" name="bgmTitle" class="input-box" maxlength="120" value="${escapeHtml(track.title || "")}" placeholder="곡 제목" />
+          <label class="field-label" for="bgmArtist${id}">가수</label>
+          <input id="bgmArtist${id}" name="bgmArtist" class="input-box" maxlength="120" value="${escapeHtml(track.artist || "")}" placeholder="가수 이름" />
+          <label class="field-label" for="bgmUrl${id}">유튜브 링크</label>
+          <input id="bgmUrl${id}" name="bgmUrl" type="url" class="input-box" value="${escapeHtml(track.url || "")}" placeholder="https://www.youtube.com/watch?v=..." />
+          <button type="button" class="btn-ghost" aria-label="이 곡 삭제">곡 삭제</button>`;
+        row.querySelector("button").addEventListener("click", () => {
+          row.remove();
+          document.getElementById("bgmAddTrackBtn").disabled = false;
+        });
+        rows.appendChild(row);
+        document.getElementById("bgmAddTrackBtn").disabled = rows.children.length >= 40;
+      };
+      state.bgmPlaylist.forEach(appendRow);
+      if (!state.bgmPlaylist.length) appendRow();
+      document.getElementById("bgmAddTrackBtn").addEventListener("click", () => appendRow());
+    }
+
     function stripMentions(rawText) {
       if (!rawText) return "";
       let text = String(rawText);
@@ -4693,14 +4939,14 @@
             <label class="field-label" for="editChPw">채널 접속 비밀번호</label>
             <input id="editChPw" type="text" class="input-box" value="${escapeHtml(ch.password)}" />
           </div>
-          <div class="field-group">
+          ${state.isAdminAuthenticated ? `<div class="field-group">
             <label class="field-label" for="editAdminSpeakerSel">관리자 캐릭터 지정 (해당 캐릭터 메시지는 일반 사용자 수정/삭제 불가)</label>
             <select id="editAdminSpeakerSel" class="input-box">
               <option value="" ${!ch.adminSpeaker ? "selected" : ""}>지정 안 함 (본인 시점 캐릭터만 수정/삭제 가능)</option>
               <option value="A" ${ch.adminSpeaker === "A" ? "selected" : ""}>유저 A (${escapeHtml(ch.userA.name)})</option>
               <option value="B" ${ch.adminSpeaker === "B" ? "selected" : ""}>유저 B (${escapeHtml(ch.userB.name)})</option>
             </select>
-          </div>
+          </div>` : ""}
 
           <div class="modal-section">
             <div class="slot-badge" style="margin-bottom:8px;">유저 A 프로필</div>
@@ -4745,10 +4991,12 @@
               const nextNameA = document.getElementById("editNameA").value.trim() || "유저 A";
               const nextNameB = document.getElementById("editNameB").value.trim() || "유저 B";
 
-              const nextAdminSpk = document.getElementById("editAdminSpeakerSel")?.value || "";
               ch.title = nextTitle;
               ch.password = nextPw;
-              ch.adminSpeaker = nextAdminSpk;
+              if (state.isAdminAuthenticated) {
+                const selected = document.getElementById("editAdminSpeakerSel")?.value;
+                if (["", "A", "B"].includes(selected)) ch.adminSpeaker = selected;
+              }
               ch.userA.name = nextNameA;
               ch.userA.avatarDataUrl = tempAvatarA;
               ch.userB.name = nextNameB;
@@ -5087,6 +5335,24 @@
     // 7. 이벤트 바인딩 & 초기화
     // =========================================================================
     function bindEvents() {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.addEventListener("controllerchange", () => syncPushPrefsToWorker(state.pushPrefs));
+      }
+      document.getElementById("adminBgmBtn").addEventListener("click", openBgmSettingsModal);
+      document.getElementById("bgmToggleBtn").addEventListener("click", () => {
+        const panel = document.getElementById("bgmPanel");
+        const open = panel.classList.contains("hidden");
+        panel.classList.toggle("hidden", !open);
+        const button = document.getElementById("bgmToggleBtn");
+        button.setAttribute("aria-expanded", String(open));
+        button.textContent = open ? "♫ BGM 숨기기" : "♫ BGM 열기";
+        if (!open) stopBgm();
+      });
+      document.getElementById("bgmPlayBtn").addEventListener("click", playSelectedBgm);
+      document.getElementById("bgmStopBtn").addEventListener("click", stopBgm);
+      document.getElementById("bgmTrackSelect").addEventListener("change", () => {
+        if (document.querySelector("#bgmPlayer iframe")) playSelectedBgm();
+      });
       const openImageLightbox = (src) => {
         const lb = document.getElementById("imageLightbox");
         const lbImg = document.getElementById("lightboxImg");
@@ -5673,19 +5939,23 @@
     async function init() {
       bindEvents();
       try {
-        const [savedChannels, savedAdminPw, savedNotifMode, savedSync, savedFbCfg, savedFbCol, savedPushPrefs] = await Promise.all([
+        const [savedChannels, savedAdminPw, savedNotifMode, savedSync, savedFbCfg, savedFbCol, savedPushPrefs, savedVapidKey, savedBgmPlaylist] = await Promise.all([
           loadPersistedChannels(),
           getMeta("adminPassword", "admin1234"),
           getMeta("notifMode", "popup"),
           getMeta("syncConfig", { provider: "none", endpoint: "", apiKey: "", pollIntervalSec: 5 }),
           getMeta("firebaseConfig", null),
           getMeta("firebaseCollection", "eunyo_archive_channels"),
-          getMeta("pushPrefs", { ...PUSH_PREFS_DEFAULT })
+          getMeta("pushPrefs", { ...PUSH_PREFS_DEFAULT }),
+          getMeta("pushVapidKey", null),
+          getMeta("bgmPlaylist", [])
         ]);
         state.channels = (savedChannels || []).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
         state.adminPassword = savedAdminPw || "admin1234";
         state.notifMode = savedNotifMode || "popup";
-        state.pushPrefs = { ...PUSH_PREFS_DEFAULT, ...(savedPushPrefs || {}) };
+        state.pushPrefs = normalizePushPrefs(savedPushPrefs || {});
+        state.pushVapidKey = savedVapidKey ?? savedPushPrefs?.vapidKey ?? "";
+        state.bgmPlaylist = normalizeBgmPlaylist(savedBgmPlaylist);
         state.syncConfig = savedSync || state.syncConfig;
         state.firebaseConfig = savedFbCfg || DEFAULT_FIREBASE_CONFIG;
         state.firebaseCollection = savedFbCol || DEFAULT_FIREBASE_COLLECTION;
@@ -5703,6 +5973,8 @@
 
       updateDraftPreview("A");
       updateDraftPreview("B");
+      renderBgmPlaylist();
+      syncPushPrefsToWorker(state.pushPrefs).catch(() => {});
       showView("view-gate");
     }
 
