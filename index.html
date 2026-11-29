@@ -1716,8 +1716,9 @@
     .bgm-editor-row { display: grid; gap: 6px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-soft); }
     .bgm-editor-row button { justify-self: end; }
     @media (max-width: 780px) {
-      .bgm-widget { top: calc(12px + var(--safe-top)); right: 12px; bottom: auto; }
-      .bgm-toggle { margin-left: auto; }
+      /* Mobile: put the BGM icon inline with the header action buttons. */
+      .bgm-widget { position: static; right: auto; bottom: auto; top: auto; z-index: auto; max-width: none; flex: 0 0 auto; }
+      .bgm-toggle { display: inline-flex; align-items: center; justify-content: center; margin: 0; width: 34px; height: 34px; min-width: 34px; padding: 0 !important; font-size: 19px !important; line-height: 1; border-radius: 50%; box-shadow: none; }
       .bgm-panel:not(.hidden) { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; width: min(360px, calc(100vw - 28px)); max-height: min(78dvh, 620px); z-index: 1201; padding: 18px; border-radius: 22px; }
       .bgm-widget.mobile-open::before { content: ""; position: fixed; inset: 0; background: rgba(63, 51, 56, .34); backdrop-filter: blur(3px); z-index: 1200; }
     }
@@ -1955,7 +1956,7 @@
   </section>
 
   <aside id="bgmWidget" class="bgm-widget" aria-label="BGM 플레이어">
-    <button type="button" id="bgmToggleBtn" class="btn-butter bgm-toggle" aria-expanded="false" aria-controls="bgmPanel">♫ BGM</button>
+    <button type="button" id="bgmToggleBtn" class="btn-butter bgm-toggle" aria-expanded="false" aria-controls="bgmPanel">♫</button>
     <div id="bgmPanel" class="bgm-panel hidden" role="dialog" aria-label="BGM 재생 목록">
       <div class="modal-header"><h3 class="modal-title">♫ Music Archive</h3><button type="button" id="bgmCloseBtn" class="btn-ghost" aria-label="BGM 창 닫기">닫기</button></div>
       <div id="bgmNowPlaying" class="bgm-now-playing">등록된 BGM이 없습니다.</div>
@@ -3677,7 +3678,7 @@
       const open = typeof forceOpen === "boolean" ? forceOpen : panel.classList.contains("hidden");
       panel.classList.toggle("hidden", !open); widget.classList.toggle("mobile-open", open);
       button.setAttribute("aria-expanded", String(open));
-      button.textContent = open ? "♫ 닫기" : "♫ BGM";
+      button.textContent = "♫";
     }
 
     function openBgmSettingsModal() {
@@ -5341,7 +5342,20 @@
     // =========================================================================
     // 7. 이벤트 바인딩 & 초기화
     // =========================================================================
+    function placeBgmWidgetForViewport() {
+      const widget = document.getElementById("bgmWidget");
+      const actionRow = document.querySelector(".header-right");
+      if (!widget) return;
+      if (window.innerWidth <= 780 && actionRow) {
+        if (widget.parentElement !== actionRow) actionRow.appendChild(widget);
+      } else if (widget.parentElement !== document.body) {
+        document.body.appendChild(widget);
+      }
+    }
+
     function bindEvents() {
+      placeBgmWidgetForViewport();
+      window.addEventListener("resize", placeBgmWidgetForViewport);
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.addEventListener("controllerchange", () => syncPushPrefsToWorker(state.pushPrefs));
       }
