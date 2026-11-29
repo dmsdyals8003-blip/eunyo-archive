@@ -57,7 +57,7 @@ function formatNotificationPayload(rawData = {}) {
   } catch (_) {}
   return {
     title: NEW_POST_NOTIFICATION,
-    body: "",
+    body: typeof rawData.body === "string" ? rawData.body : "",
     silent: pushPrefs.silentMode,
     renotify: pushPrefs.displayMode === "popup",
     requireInteraction: pushPrefs.displayMode === "popup",
