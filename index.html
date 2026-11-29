@@ -1331,9 +1331,9 @@
       }
 
       .mobile-back-bar {
-        display: flex;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
         align-items: center;
-        justify-content: space-between;
         gap: 8px;
         padding: 8px 12px;
         background: var(--bg-soft);
@@ -1342,18 +1342,30 @@
         font-weight: 700;
       }
 
+      #mobileThreadListBtn {
+        justify-self: start;
+        grid-column: 1;
+      }
+
       #mobileActiveThreadTitle {
-        flex: 1 1 0;
+        grid-column: 2;
+        justify-self: center;
+        text-align: center;
+        width: min(58vw, 360px);
         min-width: 0;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        max-width: 55vw;
+        margin: 0;
+      }
+
+      #mobileDeleteThreadBtn {
+        grid-column: 3;
+        justify-self: end;
       }
 
       #mobileThreadListBtn,
       #mobileDeleteThreadBtn {
-        flex: 0 0 auto;
         white-space: nowrap;
       }
 
@@ -1733,84 +1745,10 @@
     .bgm-panel .input-box { width: 100%; margin-bottom: 8px; }
     .bgm-controls { display: flex; gap: 6px; flex-wrap: wrap; }
     .bgm-controls button { flex: 1; white-space: nowrap; }
-    .bgm-player iframe { display: block; width: 100%; height: 200px; border: 0; margin-top: 10px; }
+    .bgm-player iframe { display: block; width: 100%; height: 200px; border: 0; margin-top: 10px; }\n    .bgm-player audio { display:block; width:100%; max-width:420px; margin-top:10px; }
+
     .bgm-editor-row { display: grid; gap: 6px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-soft); }
     .bgm-editor-row button { justify-self: end; }
-
-    /* BGM mini-player refresh */
-    .bgm-widget { position:fixed; right:12px; bottom:calc(22px + var(--safe-bottom)); z-index:1000; max-width:calc(100vw - 12px); }
-    .bgm-bar { display:flex; align-items:center; gap:9px; height:54px; padding:6px 12px 6px 8px; border-radius:999px; background:rgba(242,190,218,.96); border:1px solid rgba(255,255,255,.48); box-shadow:0 8px 24px rgba(40,22,34,.18); backdrop-filter:blur(12px); width:min(360px, calc(100vw - 24px)); }
-    .bgm-disc { width:40px;height:40px;flex:0 0 40px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#59616b,#242932 45%,#11151b 68%,#454b54);border:6px solid #efc3dd;display:flex;align-items:center;justify-content:center;padding:0; }
-    .bgm-disc-hole { width:9px;height:9px;border-radius:50%;background:#737b83;border:2px solid #252a31;box-shadow:0 0 0 2px #414850; }
-    .bgm-track-info { min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.2; }
-    .bgm-current-title { color:#66505c;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-    .bgm-current-artist { color:#786776;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-    .bgm-control { color:#fff;font-size:12px;font-weight:700;padding:3px;min-width:16px;display:flex;align-items:center;justify-content:center;opacity:.88; }
-    #bgmPlayBtn { font-size:15px; }
-    .bgm-volume { width:64px;accent-color:#e5b04c;height:3px;flex:0 0 64px; }
-    .bgm-playlist-btn { font-size:14px; }
-    .bgm-fold-btn { font-size:14px; }
-    .bgm-panel { width:200px;max-width:calc(100vw - 18px);max-height:44vh;overflow-y:auto;margin:0 0 9px auto;padding:10px;border-radius:16px;background:rgba(240,190,218,.95);border:1px solid rgba(255,255,255,.42);box-shadow:0 10px 28px rgba(35,20,31,.2);backdrop-filter:blur(12px); }
-    .bgm-panel-head { display:flex;align-items:center;justify-content:space-between;font-size:9px;font-weight:800;letter-spacing:.08em;color:#fff;margin-bottom:6px; }
-    .bgm-icon-btn { color:#fff;font-size:15px;padding:0 5px; }
-    .bgm-playlist { display:flex;flex-direction:column;gap:2px; }
-    .bgm-track-item { width:100%;text-align:left;padding:6px 7px;border-radius:9px;color:#55424e;font-size:10px;display:flex;flex-direction:column;gap:1px; }
-    .bgm-track-item.active { background:rgba(255,255,255,.34);color:#c86c8b; }
-    .bgm-track-item small { color:#fff;font-size:9px; }
-    .bgm-status { display:none; }
-    .bgm-player { position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;left:-10000px;top:-10000px; }
-    .bgm-widget.is-folded .bgm-bar { width:48px;height:48px;padding:4px;justify-content:center;background:transparent;border:0;box-shadow:none; }
-    .bgm-widget.is-folded .bgm-track-info,.bgm-widget.is-folded .bgm-control,.bgm-widget.is-folded .bgm-volume { display:none; }
-    .bgm-widget.is-folded .bgm-disc { width:40px;height:40px; }
-    @media (max-width:780px) {
-      /* Closed state: compact disc in the top-right corner */
-      .bgm-widget { top:calc(8px + var(--safe-top));right:8px;bottom:auto;left:auto;width:auto; }
-      .bgm-bar { width:48px;height:48px;padding:4px;justify-content:center;background:transparent;border:0;box-shadow:none; }
-      .bgm-track-info,.bgm-control,.bgm-volume { display:none; }
-      .bgm-panel { width:min(270px,calc(100vw - 18px));max-height:60dvh;margin:0 0 8px auto; }
-      .bgm-track-item { padding:10px 9px;font-size:12px; }
-      .bgm-track-item small { font-size:10px; }
-
-      /* Open state: centered modal showing playback controls and playlist together */
-      .bgm-widget.mobile-open {
-        inset:0; width:100vw; max-width:none; height:100dvh;
-        display:flex; flex-direction:column; align-items:center; justify-content:center;
-        gap:10px; padding:16px; box-sizing:border-box; z-index:2000;
-      }
-      .bgm-widget.mobile-open::before {
-        content:""; position:absolute; inset:0;
-        background:rgba(28,20,27,.56); backdrop-filter:blur(5px);
-      }
-      .bgm-widget.mobile-open .bgm-panel,
-      .bgm-widget.mobile-open .bgm-panel.hidden {
-        position:relative; display:block !important; order:2;
-        width:min(420px,calc(100vw - 32px)); max-height:45dvh;
-        margin:0; padding:16px; box-sizing:border-box; overflow-y:auto;
-        border-radius:22px; background:rgba(240,190,218,.98);
-        box-shadow:0 18px 50px rgba(0,0,0,.25);
-      }
-      .bgm-widget.mobile-open .bgm-panel-head { font-size:12px; margin-bottom:10px; }
-      .bgm-widget.mobile-open .bgm-track-item { padding:10px 12px; font-size:13px; }
-      .bgm-widget.mobile-open .bgm-track-item small { font-size:11px; }
-      .bgm-widget.mobile-open .bgm-bar,
-      .bgm-widget.mobile-open.is-folded .bgm-bar {
-        position:relative; order:1; display:flex;
-        width:min(420px,calc(100vw - 32px)); height:auto; min-height:62px;
-        padding:10px 12px; box-sizing:border-box; border-radius:999px;
-        justify-content:flex-start; gap:8px;
-        background:rgba(242,190,218,.98); border:1px solid rgba(255,255,255,.5);
-        box-shadow:0 8px 24px rgba(0,0,0,.22);
-      }
-      .bgm-widget.mobile-open .bgm-track-info { display:flex; }
-      .bgm-widget.mobile-open .bgm-control { display:flex; }
-      .bgm-widget.mobile-open .bgm-volume { display:block; width:54px; flex:0 0 54px; }
-      .bgm-widget.mobile-open .bgm-fold-btn { display:none; }
-      .bgm-widget.mobile-open .bgm-disc { flex:0 0 40px; }
-      .bgm-widget.mobile-open.is-folded .bgm-track-info,
-      .bgm-widget.mobile-open.is-folded .bgm-control,
-      .bgm-widget.mobile-open.is-folded .bgm-volume { display:flex; }
-      .bgm-widget.mobile-open .bgm-panel-close-btn { display:block; }
-    }
   </style>
 </head>
 <body>
@@ -2045,34 +1983,18 @@
   </section>
 
   <aside id="bgmWidget" class="bgm-widget" aria-label="BGM 플레이어">
-    <div id="bgmPanel" class="bgm-panel hidden" role="dialog" aria-label="BGM 플레이어">
-      <div class="bgm-panel-head">
-        <span class="bgm-panel-label">BGM LIST</span>
-        <button type="button" id="bgmPanelCloseBtn" class="bgm-icon-btn" aria-label="플레이어 접기">⌄</button>
+    <button type="button" id="bgmToggleBtn" class="btn-butter bgm-toggle" aria-expanded="false" aria-controls="bgmPanel">♫ BGM 열기</button>
+    <div id="bgmPanel" class="bgm-panel hidden">
+      <label class="field-label" for="bgmTrackSelect">BGM 목록</label>
+      <select id="bgmTrackSelect" class="input-box"></select>
+      <div class="bgm-controls">
+        <button type="button" id="bgmPlayBtn" class="btn-butter">재생</button>
+        <button type="button" id="bgmStopBtn" class="btn-ghost">정지</button>
       </div>
-      <div id="bgmPlaylist" class="bgm-playlist" aria-label="재생목록"></div>
+      <div id="bgmPlayer" class="bgm-player"></div>
+      <p id="bgmStatus" class="helper-note" role="status">관리자가 등록한 BGM이 없습니다.</p>
     </div>
-    <div class="bgm-bar" id="bgmBar">
-      <button type="button" id="bgmDiscBtn" class="bgm-disc" aria-label="BGM 플레이어 열기"><span class="bgm-disc-hole"></span></button>
-      <div class="bgm-track-info">
-        <div id="bgmCurrentTitle" class="bgm-current-title">BGM</div>
-        <div id="bgmCurrentArtist" class="bgm-current-artist">재생목록이 비어 있어요</div>
-      </div>
-      <button type="button" id="bgmPrevBtn" class="bgm-control" aria-label="이전 곡">‹‹</button>
-      <button type="button" id="bgmPlayBtn" class="bgm-control" aria-label="재생/일시정지">▶</button>
-      <button type="button" id="bgmNextBtn" class="bgm-control" aria-label="다음 곡">››</button>
-      <button type="button" id="bgmPlaylistBtn" class="bgm-control bgm-playlist-btn" aria-label="재생목록 열기">☷</button>
-      <input type="range" id="bgmVolume" class="bgm-volume" min="0" max="100" value="45" aria-label="음량" />
-      <button type="button" id="bgmFoldBtn" class="bgm-control bgm-fold-btn" aria-label="플레이어 접기">«</button>
-    </div>
-    <div id="bgmPlayer" class="bgm-player" aria-hidden="true"></div>
-    <p id="bgmStatus" class="bgm-status" role="status">BGM 준비 중</p>
-    <!-- Admin editor hooks retained for existing admin workflow -->
-    <select id="bgmTrackSelect" class="hidden" aria-hidden="true"></select>
-    <button type="button" id="bgmStopBtn" class="hidden" aria-hidden="true">정지</button>
-    <button type="button" id="bgmToggleBtn" class="hidden" aria-hidden="true">BGM</button>
   </aside>
-
 
   <!-- 이미지 확대 라이트박스 -->
   <div id="imageLightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="이미지 크게 보기">
@@ -3715,121 +3637,91 @@
       } catch (_) { return ""; }
     }
 
+    function isYoutubeBgmUrl(value) {
+      return Boolean(parseYoutubeVideoId(value));
+    }
+
     function normalizeBgmPlaylist(list) {
       if (!Array.isArray(list)) return [];
       return list.slice(0, 40).flatMap((track) => {
-        const videoId = parseYoutubeVideoId(track?.url);
         const title = String(track?.title || "").trim().slice(0, 120);
-        if (!videoId || !title) return [];
-        return [{ title, artist: String(track.artist || "").trim().slice(0, 120), url: `https://www.youtube.com/watch?v=${videoId}`, videoId }];
+        let url = "";
+        try {
+          const parsed = new URL(String(track?.url || "").trim());
+          if (parsed.protocol === "https:" && !parsed.username && !parsed.password) url = parsed.href;
+        } catch (_) {}
+        if (!url || !title) return [];
+        return [{ title, artist: String(track.artist || "").trim().slice(0, 120), url }];
       });
     }
 
-    let bgmPlayerApi = null;
-    let bgmCurrentIndex = 0;
-    let bgmIsPlaying = false;
-    let bgmAutoplayTried = false;
-    let bgmApiReady = false;
-    let bgmAutoplayPending = false;
-
-    function setBgmStatus(message) { const el = document.getElementById("bgmStatus"); if (el) el.textContent = message; }
     function stopBgm() {
-      if (bgmPlayerApi && typeof bgmPlayerApi.stopVideo === "function") bgmPlayerApi.stopVideo();
-      bgmIsPlaying = false;
-      const playBtn = document.getElementById("bgmPlayBtn");
-      if (playBtn) { playBtn.textContent = "▶"; playBtn.setAttribute("aria-label", "재생"); }
-      setBgmStatus(state.bgmPlaylist.length ? "재생이 정지되었습니다." : "관리자가 등록한 BGM이 없습니다.");
+      const player = document.getElementById("bgmPlayer");
+      const audio = player.querySelector("audio");
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+        audio.remove();
+      }
+      document.getElementById("bgmStatus").textContent = state.bgmPlaylist.length
+        ? "직접 음원 링크(MP3 등)를 등록한 뒤 재생해 주세요. 유튜브 링크는 광고 없는 음원 재생에 사용할 수 없습니다."
+        : "관리자가 등록한 BGM이 없습니다.";
     }
 
     function renderBgmPlaylist() {
       const select = document.getElementById("bgmTrackSelect");
-      const playlist = document.getElementById("bgmPlaylist");
       const previous = select.value;
-      select.replaceChildren(); playlist.replaceChildren();
+      select.replaceChildren();
       state.bgmPlaylist.forEach((track, index) => {
-        const option = document.createElement("option"); option.value = String(index);
-        option.textContent = track.artist ? `${track.title} · ${track.artist}` : track.title; select.appendChild(option);
-        const item = document.createElement("button"); item.type = "button"; item.className = "bgm-track-item";
-        item.innerHTML = `<span>${escapeHtml(track.title)}</span><small>${escapeHtml(track.artist || "")}</small>`;
-        item.addEventListener("click", () => playBgmAt(index)); playlist.appendChild(item);
+        const option = document.createElement("option");
+        option.value = String(index);
+        option.textContent = track.artist ? `${track.title} · ${track.artist}` : track.title;
+        select.appendChild(option);
       });
       if (!state.bgmPlaylist.length) {
-        const option = document.createElement("option"); option.textContent = "등록된 BGM 없음"; select.appendChild(option);
-        document.getElementById("bgmCurrentTitle").textContent = "BGM";
-        document.getElementById("bgmCurrentArtist").textContent = "재생목록이 비어 있어요";
-      } else {
-        bgmCurrentIndex = Math.min(Math.max(Number(previous) || bgmCurrentIndex, 0), state.bgmPlaylist.length - 1);
-        select.value = String(bgmCurrentIndex); updateBgmTrackDisplay();
-      }
+        const option = document.createElement("option");
+        option.textContent = "등록된 BGM 없음";
+        select.appendChild(option);
+      } else if (Number(previous) < state.bgmPlaylist.length) select.value = previous || "0";
       select.disabled = !state.bgmPlaylist.length;
       document.getElementById("bgmPlayBtn").disabled = !state.bgmPlaylist.length;
       document.getElementById("bgmStopBtn").disabled = !state.bgmPlaylist.length;
-      updateBgmPlaylistHighlight();
-      if (state.bgmPlaylist.length && !bgmApiReady) {
-        bgmAutoplayTried = false;
-        bgmAutoplayPending = true;
-        setTimeout(attemptBgmAutoplay, 250);
-      }
+      stopBgm();
     }
 
-    function updateBgmTrackDisplay() {
-      const track = state.bgmPlaylist[bgmCurrentIndex]; if (!track) return;
-      document.getElementById("bgmCurrentTitle").textContent = track.title;
-      document.getElementById("bgmCurrentArtist").textContent = track.artist || "UNIS";
-      document.getElementById("bgmTrackSelect").value = String(bgmCurrentIndex);
-      updateBgmPlaylistHighlight();
-    }
-    function updateBgmPlaylistHighlight() {
-      document.querySelectorAll(".bgm-track-item").forEach((el, i) => el.classList.toggle("active", i === bgmCurrentIndex));
-    }
-    function loadYoutubeApi() {
-      if (window.YT && window.YT.Player) { createBgmPlayer(); return; }
-      if (document.getElementById("youtubeBgmApiScript")) return;
-      const script = document.createElement("script"); script.id = "youtubeBgmApiScript"; script.src = "https://www.youtube.com/iframe_api";
-      document.head.appendChild(script);
-      const previousReady = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = function() { if (typeof previousReady === "function") previousReady(); createBgmPlayer(); };
-    }
-    function createBgmPlayer() {
-      if (bgmApiReady || !state.bgmPlaylist.length) return;
-      bgmApiReady = true;
-      const host = document.getElementById("bgmPlayer"); host.innerHTML = '<div id="bgmYoutubeTarget"></div>';
-      bgmPlayerApi = new YT.Player("bgmYoutubeTarget", {
-        width: "1", height: "1", videoId: state.bgmPlaylist[bgmCurrentIndex]?.videoId,
-        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, playsinline: 1, rel: 0, enablejsapi: 1 },
-        events: { onReady: (event) => { event.target.setVolume(Number(document.getElementById("bgmVolume").value)); event.target.playVideo(); bgmAutoplayPending = false; setBgmStatus("자동 재생을 시도했습니다. 브라우저가 차단하면 재생 버튼을 눌러 주세요."); },
-          onStateChange: (event) => { if (event.data === YT.PlayerState.PLAYING) { bgmIsPlaying = true; document.getElementById("bgmPlayBtn").textContent = "Ⅱ"; setBgmStatus("재생 중"); } else if (event.data === YT.PlayerState.ENDED) playBgmAt((bgmCurrentIndex + 1) % state.bgmPlaylist.length); else if (event.data === YT.PlayerState.PAUSED) { bgmIsPlaying = false; document.getElementById("bgmPlayBtn").textContent = "▶"; } },
-          onError: () => setBgmStatus("이 곡은 재생할 수 없어요. 다음 곡을 시도해 주세요.")
-        }
+    function playSelectedBgm() {
+      const track = state.bgmPlaylist[Number(document.getElementById("bgmTrackSelect").value)];
+      if (!track) return;
+      if (isYoutubeBgmUrl(track.url)) {
+        document.getElementById("bgmPlayer").replaceChildren();
+        document.getElementById("bgmStatus").textContent = "이 곡은 기존 유튜브 링크예요. 광고 없는 원곡 재생을 위해 MP3/OGG 등 직접 음원 링크로 교체해 주세요.";
+        return;
+      }
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.autoplay = true;
+      audio.loop = true;
+      audio.preload = "metadata";
+      audio.src = track.url;
+      audio.setAttribute("aria-label", `${track.title}${track.artist ? ` · ${track.artist}` : ""} BGM`);
+      audio.addEventListener("error", () => {
+        document.getElementById("bgmStatus").textContent = "음원 파일을 불러오지 못했어요. 직접 재생 가능한 HTTPS 음원 링크인지 확인해 주세요.";
       });
-    }
-    function playBgmAt(index, autoplay = true) {
-      if (!state.bgmPlaylist.length) return;
-      bgmCurrentIndex = (index + state.bgmPlaylist.length) % state.bgmPlaylist.length;
-      updateBgmTrackDisplay();
-      if (!bgmPlayerApi) { loadYoutubeApi(); return; }
-      bgmPlayerApi.loadVideoById({ videoId: state.bgmPlaylist[bgmCurrentIndex].videoId, startSeconds: 0 });
-      if (autoplay) { bgmPlayerApi.playVideo(); setBgmStatus("재생 요청 중… (브라우저 정책상 자동 재생이 제한될 수 있어요)"); }
-    }
-    function playSelectedBgm() { playBgmAt(Number(document.getElementById("bgmTrackSelect").value)); }
-    function toggleBgmPlayback() {
-      if (!state.bgmPlaylist.length) { setBgmStatus("관리자가 등록한 BGM이 없습니다."); return; }
-      if (!bgmPlayerApi) { playBgmAt(bgmCurrentIndex); return; }
-      if (bgmIsPlaying) { bgmPlayerApi.pauseVideo(); bgmIsPlaying = false; document.getElementById("bgmPlayBtn").textContent = "▶"; }
-      else { bgmPlayerApi.playVideo(); bgmIsPlaying = true; document.getElementById("bgmPlayBtn").textContent = "Ⅱ"; }
-    }
-    function attemptBgmAutoplay() {
-      if (bgmAutoplayTried || !state.bgmPlaylist.length) return;
-      bgmAutoplayTried = true;
-      bgmAutoplayPending = true;
-      playBgmAt(bgmCurrentIndex, true);
+      audio.addEventListener("playing", () => {
+        document.getElementById("bgmStatus").textContent = `${track.title}${track.artist ? ` · ${track.artist}` : ""} 재생 중 (반복)`;
+      });
+      document.getElementById("bgmPlayer").replaceChildren(audio);
+      audio.play().catch(() => {
+        document.getElementById("bgmStatus").textContent = "자동 재생이 차단됐어요. 아래 플레이 버튼을 눌러 재생해 주세요.";
+      });
     }
 
     function openBgmSettingsModal() {
       if (!state.isAdminAuthenticated) return;
       openModal({
         title: "BGM 목록 설정",
-        bodyHtml: `<p class="panel-desc">곡의 제목, 가수, 유튜브 링크를 등록하세요. 최대 40곡까지 등록할 수 있습니다.</p>
+        bodyHtml: `<p class="panel-desc">곡의 제목, 가수, 직접 음원 HTTPS 링크(MP3/OGG/WAV/M4A 등)를 등록하세요. 유튜브 링크는 지원하지 않습니다. 최대 40곡까지 등록할 수 있습니다.</p>
           <div id="bgmEditorRows"></div>
           <button type="button" id="bgmAddTrackBtn" class="btn-ghost">곡 추가</button>
           <p id="bgmEditorError" class="error-msg" role="alert"></p>`,
@@ -3843,8 +3735,8 @@
               const artist = row.querySelector('[name="bgmArtist"]').value.trim();
               const url = row.querySelector('[name="bgmUrl"]').value.trim();
               if (!title && !artist && !url) continue;
-              if (!title || !parseYoutubeVideoId(url)) {
-                document.getElementById("bgmEditorError").textContent = `${tracks.length + 1}번째 곡의 제목과 올바른 유튜브 동영상 링크를 입력해 주세요.`;
+              if (!title || !url || isYoutubeBgmUrl(url) || !/^https:\/\//i.test(url)) {
+                document.getElementById("bgmEditorError").textContent = `${tracks.length + 1}번째 곡의 제목과 유튜브가 아닌 HTTPS 직접 음원 링크를 입력해 주세요.`;
                 return;
               }
               tracks.push({ title, artist, url });
@@ -3867,8 +3759,8 @@
           <input id="bgmTitle${id}" name="bgmTitle" class="input-box" maxlength="120" value="${escapeHtml(track.title || "")}" placeholder="곡 제목" />
           <label class="field-label" for="bgmArtist${id}">가수</label>
           <input id="bgmArtist${id}" name="bgmArtist" class="input-box" maxlength="120" value="${escapeHtml(track.artist || "")}" placeholder="가수 이름" />
-          <label class="field-label" for="bgmUrl${id}">유튜브 링크</label>
-          <input id="bgmUrl${id}" name="bgmUrl" type="url" class="input-box" value="${escapeHtml(track.url || "")}" placeholder="https://www.youtube.com/watch?v=..." />
+          <label class="field-label" for="bgmUrl${id}">직접 음원 링크 (MP3 등)</label>
+          <input id="bgmUrl${id}" name="bgmUrl" type="url" class="input-box" value="${escapeHtml(track.url || "")}" placeholder="https://example.com/music.mp3" />
           <button type="button" class="btn-ghost" aria-label="이 곡 삭제">곡 삭제</button>`;
         row.querySelector("button").addEventListener("click", () => {
           row.remove();
@@ -5491,57 +5383,20 @@
         navigator.serviceWorker.addEventListener("controllerchange", () => syncPushPrefsToWorker(state.pushPrefs));
       }
       document.getElementById("adminBgmBtn").addEventListener("click", openBgmSettingsModal);
-      const bgmWidget = document.getElementById("bgmWidget");
-      const bgmPanel = document.getElementById("bgmPanel");
-      const isMobileBgm = () => window.matchMedia("(max-width:780px)").matches;
-      const toggleBgmPanel = () => {
-        if (isMobileBgm()) {
-          bgmWidget.classList.toggle("mobile-open");
-          bgmPanel.classList.remove("hidden");
-          bgmWidget.classList.remove("is-folded");
-        } else {
-          const wasHidden = bgmPanel.classList.contains("hidden");
-          if (wasHidden) {
-            // Reopening from compact mode must restore the full player, not only the playlist.
-            bgmWidget.classList.remove("is-folded");
-            bgmPanel.classList.remove("hidden");
-          } else {
-            bgmPanel.classList.add("hidden");
-          }
-        }
-      };
-      const closeMobileBgmModal = () => {
-        bgmWidget.classList.remove("mobile-open");
-        bgmPanel.classList.add("hidden");
-      };
-      // On mobile, disc opens a centered modal with player controls + playlist in one view.
-      // On desktop, disc and playlist buttons keep toggling the floating playlist.
-      document.getElementById("bgmDiscBtn").addEventListener("click", toggleBgmPanel);
-      document.getElementById("bgmPlaylistBtn").addEventListener("click", () => {
-        if (isMobileBgm()) closeMobileBgmModal();
-        else toggleBgmPanel();
+      document.getElementById("bgmToggleBtn").addEventListener("click", () => {
+        const panel = document.getElementById("bgmPanel");
+        const open = panel.classList.contains("hidden");
+        panel.classList.toggle("hidden", !open);
+        const button = document.getElementById("bgmToggleBtn");
+        button.setAttribute("aria-expanded", String(open));
+        button.textContent = open ? "♫ BGM 숨기기" : "♫ BGM 열기";
+        if (!open) stopBgm();
       });
-      document.getElementById("bgmPanelCloseBtn").addEventListener("click", () => {
-        if (isMobileBgm()) closeMobileBgmModal();
-        else bgmPanel.classList.add("hidden");
-      });
-      document.getElementById("bgmFoldBtn").addEventListener("click", () => {
-        bgmPanel.classList.add("hidden");
-        bgmWidget.classList.add("is-folded");
-        if (isMobileBgm()) closeMobileBgmModal();
-      });
-      bgmWidget.addEventListener("click", (event) => {
-        if (isMobileBgm() && bgmWidget.classList.contains("mobile-open") && event.target === bgmWidget) closeMobileBgmModal();
-      });
-      document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && bgmWidget.classList.contains("mobile-open")) closeMobileBgmModal();
-      });
-      document.getElementById("bgmPlayBtn").addEventListener("click", toggleBgmPlayback);
+      document.getElementById("bgmPlayBtn").addEventListener("click", playSelectedBgm);
       document.getElementById("bgmStopBtn").addEventListener("click", stopBgm);
-      document.getElementById("bgmPrevBtn").addEventListener("click", () => playBgmAt((bgmCurrentIndex - 1 + state.bgmPlaylist.length) % state.bgmPlaylist.length));
-      document.getElementById("bgmNextBtn").addEventListener("click", () => playBgmAt((bgmCurrentIndex + 1) % state.bgmPlaylist.length));
-      document.getElementById("bgmVolume").addEventListener("input", (e) => { if (bgmPlayerApi) bgmPlayerApi.setVolume(Number(e.target.value)); });
-      document.getElementById("bgmTrackSelect").addEventListener("change", playSelectedBgm);
+      document.getElementById("bgmTrackSelect").addEventListener("change", () => {
+        if (document.querySelector("#bgmPlayer audio")) playSelectedBgm();
+      });
       const openImageLightbox = (src) => {
         const lb = document.getElementById("imageLightbox");
         const lbImg = document.getElementById("lightboxImg");
@@ -6163,7 +6018,6 @@
       updateDraftPreview("A");
       updateDraftPreview("B");
       renderBgmPlaylist();
-      setTimeout(attemptBgmAutoplay, 900);
       syncPushPrefsToWorker(state.pushPrefs).catch(() => {});
       showView("view-gate");
     }
