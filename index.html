@@ -5476,7 +5476,9 @@
 
     function bindEvents() {
       placeBgmWidgetForViewport();
-      window.addEventListener("resize", placeBgmWidgetForViewport);\n      window.addEventListener("resize", positionBgmPopup);\n      window.addEventListener("scroll", positionBgmPopup, true);
+      window.addEventListener("resize", placeBgmWidgetForViewport);
+      window.addEventListener("resize", positionBgmPopup);
+      window.addEventListener("scroll", positionBgmPopup, true);
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.addEventListener("controllerchange", () => syncPushPrefsToWorker(state.pushPrefs));
       }
