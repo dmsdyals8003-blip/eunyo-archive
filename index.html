@@ -4583,10 +4583,12 @@
 
     function formatRichTextHtml(rawText) {
       let safe = escapeHtml(rawText || "");
-      safe = safe.replace(/\*([^\n*]+?)\*/g, "<strong><em>$1</em></strong>");
-      safe = safe.replace(/\*([^\n*]+?)\*/g, "<strong><em>$1</em></strong>");
-      safe = safe.replace(/\*([^\n*]+?)\*/g, "<strong>$1</strong>");
+      safe = safe.replace(/\*\*\*([^\n*]+?)\*\*\*/g, "<strong><em>$1</em></strong>");
+      safe = safe.replace(/___([^\n_]+?)___/g, "<strong><em>$1</em></strong>");
+      safe = safe.replace(/\*\*([^\n*]+?)\*\*/g, "<strong>$1</strong>");
+      safe = safe.replace(/__([^\n_]+?)__/g, "<strong>$1</strong>");
       safe = safe.replace(/\*([^\n*]+?)\*/g, "<em>$1</em>");
+      safe = safe.replace(/_([^\n_]+?)_/g, "<em>$1</em>");
       return safe;
     }
 
