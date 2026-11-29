@@ -5,9 +5,12 @@
 const NEW_POST_NOTIFICATION = "Eunyo Archive 새 글 도착";
 const PREFS_CACHE = "eunyo-push-prefs-v1";
 const PREFS_URL = new URL("./__push_prefs__", self.registration.scope).href;
+const UNREAD_CACHE = "eunyo-push-unread-v1";
+const UNREAD_URL = new URL("./__unread_count__", self.registration.scope).href;
 
+// popup: 팝업 알림 / showBadge: 앱 아이콘 배지 / silentMode: 무음
 let pushPrefs = {
-  displayMode: "popup", // "popup" | "topbar"
+  popup: true,
   showBadge: true,
   silentMode: false
 };
@@ -17,7 +20,7 @@ self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim(
 
 function normalizePushPrefs(input = {}) {
   return {
-    displayMode: input.displayMode === "topbar" ? "topbar" : "popup",
+    popup: input.popup !== false,
     showBadge: input.showBadge !== false,
     silentMode: Boolean(input.silentMode)
   };
@@ -31,9 +34,67 @@ let prefsUpdate = (async () => {
   } catch (_) {}
 })();
 
+// ---- 안 읽은 알림 개수(앱 아이콘 배지용) ----
+async function readUnread() {
+  try {
+    const response = await (await caches.open(UNREAD_CACHE)).match(UNREAD_URL);
+    if (response) {
+      const json = await response.json();
+      return Math.max(0, Math.floor(Number(json.count) || 0));
+    }
+  } catch (_) {}
+  return 0;
+}
+
+async function writeUnread(count) {
+  try {
+    const cache = await caches.open(UNREAD_CACHE);
+    await cache.put(UNREAD_URL, new Response(JSON.stringify({ count }), {
+      headers: { "Content-Type": "application/json" }
+    }));
+  } catch (_) {}
+}
+
+// 푸시가 연달아 와도 개수가 꼬이지 않도록 순서대로 처리합니다.
+let unreadChain = Promise.resolve();
+
+function bumpUnread() {
+  const next = unreadChain.then(async () => {
+    const count = (await readUnread()) + 1;
+    await writeUnread(count);
+    return count;
+  });
+  unreadChain = next.catch(() => {});
+  return next;
+}
+
+function resetUnread() {
+  const next = unreadChain.then(() => writeUnread(0));
+  unreadChain = next.catch(() => {});
+  return next;
+}
+
+async function applyAppBadge(unreadCount) {
+  try {
+    if (unreadCount > 0 && typeof self.navigator?.setAppBadge === "function") {
+      await self.navigator.setAppBadge(unreadCount);
+    } else if (unreadCount === 0 && typeof self.navigator?.clearAppBadge === "function") {
+      await self.navigator.clearAppBadge();
+    }
+  } catch (_) {}
+}
+
+async function closeAllNotifications() {
+  try {
+    const shown = await self.registration.getNotifications();
+    shown.forEach((n) => n.close());
+  } catch (_) {}
+}
+
 self.addEventListener("message", (event) => {
   const data = event?.data;
   if (!data || typeof data !== "object") return;
+
   if (data.type === "EUNYO_PUSH_PREFS" && data.prefs) {
     prefsUpdate = prefsUpdate.then(async () => {
       pushPrefs = normalizePushPrefs(data.prefs);
@@ -43,38 +104,32 @@ self.addEventListener("message", (event) => {
           headers: { "Content-Type": "application/json" }
         }));
       } catch (_) {}
+      if (!pushPrefs.showBadge) {
+        await resetUnread();
+        await applyAppBadge(0);
+      }
     });
     event.waitUntil(prefsUpdate);
+    return;
+  }
+
+  // 사이트를 열어서 확인한 경우: 배지와 쌓인 알림을 지웁니다.
+  if (data.type === "EUNYO_CLEAR_UNREAD") {
+    event.waitUntil((async () => {
+      await resetUnread();
+      await applyAppBadge(0);
+      await closeAllNotifications();
+    })());
   }
 });
 
-function formatNotificationPayload(rawData = {}) {
-  const count = Number(rawData.unreadCount);
+function resolveTargetUrl(rawData = {}) {
   let url = self.registration.scope;
   try {
     const candidate = new URL(rawData.url || "./", self.registration.scope);
     if (candidate.origin === self.location.origin) url = candidate.href;
   } catch (_) {}
-  return {
-    title: NEW_POST_NOTIFICATION,
-    body: typeof rawData.body === "string" ? rawData.body : "",
-    silent: pushPrefs.silentMode,
-    renotify: pushPrefs.displayMode === "popup",
-    requireInteraction: pushPrefs.displayMode === "popup",
-    unreadCount: Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 1,
-    url
-  };
-}
-
-async function applyAppBadge(unreadCount) {
-  const showBadge = pushPrefs.showBadge !== false;
-  try {
-    if (showBadge && unreadCount > 0 && typeof self.navigator?.setAppBadge === "function") {
-      await self.navigator.setAppBadge(unreadCount);
-    } else if ((!showBadge || unreadCount === 0) && typeof self.navigator?.clearAppBadge === "function") {
-      await self.navigator.clearAppBadge();
-    }
-  } catch (_) {}
+  return url;
 }
 
 self.addEventListener("push", (event) => {
@@ -95,18 +150,41 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
       await prefsUpdate;
-      const formatted = formatNotificationPayload(payloadData);
-      await Promise.all([
-        self.registration.showNotification(formatted.title, {
-          body: formatted.body,
-          silent: formatted.silent,
-          renotify: formatted.renotify,
-          requireInteraction: formatted.requireInteraction,
-          tag: "eunyo-archive-" + Date.now(),
-          data: { url: formatted.url }
-        }),
-        applyAppBadge(formatted.unreadCount)
-      ]);
+      const popup = pushPrefs.popup !== false;
+      const showBadge = pushPrefs.showBadge !== false;
+
+      const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const appVisible = clientList.some((c) => c.visibilityState === "visible");
+
+      const tag = `eunyo-archive-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const options = {
+        body: typeof payloadData.body === "string" ? payloadData.body : "",
+        tag,
+        // 무음 설정이거나 팝업을 끈 경우엔 소리·진동 없음
+        silent: !popup || pushPrefs.silentMode,
+        requireInteraction: popup,
+        data: { url: resolveTargetUrl(payloadData) }
+      };
+      if (popup && !pushPrefs.silentMode) options.vibrate = [200, 100, 200];
+
+      // 브라우저 규칙상 푸시를 받으면 알림을 한 번은 띄워야 합니다.
+      // 팝업을 꺼 둔 기기는 띄우자마자 닫아서 보이지 않게 합니다.
+      await self.registration.showNotification(NEW_POST_NOTIFICATION, options);
+      if (!popup) {
+        try {
+          const shown = await self.registration.getNotifications({ tag });
+          shown.forEach((n) => n.close());
+        } catch (_) {}
+      }
+
+      // 배지: 사이트를 보고 있는 중이면 올리지 않고, 앱 밖에서 받은 알림만 센다.
+      if (appVisible) {
+        await resetUnread();
+        await applyAppBadge(0);
+      } else if (showBadge) {
+        const count = await bumpUnread();
+        await applyAppBadge(count);
+      }
     })()
   );
 });
@@ -121,6 +199,7 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     (async () => {
       await prefsUpdate;
+      await resetUnread();
       await applyAppBadge(0);
       const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of clientList) {

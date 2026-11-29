@@ -2245,6 +2245,7 @@
     const recentlyDeletedChannelIds = new Set();
     const PUSH_PREFS_DEFAULT = {
       displayMode: "popup",
+      popup: true,
       showBadge: true,
       silentMode: false,
       vapidKey: ""
@@ -3264,9 +3265,37 @@
       return {
         ...PUSH_PREFS_DEFAULT,
         ...input,
-        displayMode: input.displayMode === "topbar" ? "topbar" : "popup"
+        displayMode: "popup",
+        popup: input.popup !== false
       };
     }
+
+    // 이 기기가 서버 푸시(FCM)를 받도록 등록돼 있으면, 사이트가 따로 시스템 알림을 띄우지 않는다(중복 방지)
+    function isFcmRegistered() {
+      try {
+        const id = memoryMeta && memoryMeta.pushDeviceId;
+        return Boolean(id) && readLocalPushDevices().some((d) => d.id === id && d.token);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // 사이트를 열어 확인했을 때: 앱 아이콘 배지와 쌓인 알림을 지운다
+    async function clearUnreadBadgeAndNotifications() {
+      try {
+        if (typeof navigator.clearAppBadge === "function") await navigator.clearAppBadge();
+      } catch (_) {}
+      if (!("serviceWorker" in navigator)) return;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration("./");
+        (reg?.active || reg?.waiting)?.postMessage({ type: "EUNYO_CLEAR_UNREAD" });
+      } catch (_) {}
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") clearUnreadBadgeAndNotifications();
+    });
+    window.addEventListener("focus", () => { clearUnreadBadgeAndNotifications(); });
 
     async function syncPushPrefsToWorker(prefs) {
       if (!("serviceWorker" in navigator)) return;
@@ -3285,7 +3314,7 @@
       const deviceId = await getMeta("pushDeviceId", "");
       const device = readLocalPushDevices().find((item) => item.id === deviceId);
       if (device) {
-        await savePushDeviceSubscription({ ...device, displayMode: prefs.displayMode, showBadge: prefs.showBadge, silentMode: prefs.silentMode });
+        await savePushDeviceSubscription({ ...device, displayMode: prefs.displayMode, popup: prefs.popup, showBadge: prefs.showBadge, silentMode: prefs.silentMode });
       }
     }
 
@@ -3331,6 +3360,7 @@
     function triggerIncomingThreadNotification(threadId, senderName, textPreview) {
       if (!state.activeChannelId) return;
       const prefs = normalizePushPrefs(state.pushPrefs);
+      if (!prefs.popup) return;
       const mode = prefs.displayMode;
 
       const ch = getActiveChannel();
@@ -3394,7 +3424,7 @@
           try { navigator.vibrate([60, 40, 60]); } catch (_) {}
         }
       }
-      if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+      if ("Notification" in window && Notification.permission === "granted" && document.hidden && !isFcmRegistered()) {
         showSystemNewPostNotification(prefs).catch(() => {});
       }
     }
@@ -3661,6 +3691,7 @@
         registeredAt: new Date().toISOString(),
         token: fcmToken || "",
         displayMode: prefs.displayMode,
+        popup: prefs.popup !== false,
         showBadge: Boolean(prefs.showBadge),
         silentMode: Boolean(prefs.silentMode),
         ...(state.currentUser ? { uid: state.currentUser.uid } : {})
@@ -3727,36 +3758,21 @@
         title: "새 글 알림",
         bodyHtml: `
           <p class="panel-desc" style="margin-bottom:14px;">
-            상대가 글이나 답글을 올리면 이 기기로 알림이 옵니다. 보일 방식을 고르고 알림 켜기를 누르세요.
+            상대가 글이나 답글을 올리면 이 기기로 알림이 옵니다. 원하는 옵션을 고르고 알림 켜기를 누르세요.
           </p>
 
           <div class="modal-section" style="margin-bottom:14px;">
-            <div style="font-size:12px;font-weight:700;color:var(--text-sub);margin-bottom:10px;">알림 표시 방식</div>
-
-            <label style="display:flex;align-items:flex-start;gap:10px;padding:8px 4px;cursor:pointer;">
-              <input type="radio" name="pushDisplayMode" value="popup" ${prefs.displayMode === "popup" ? "checked" : ""} style="margin-top:3px;" />
-              <div>
-                <div style="font-size:13.5px;font-weight:700;">팝업 알림</div>
-                <div style="font-size:12px;color:var(--text-sub);">화면 위에 알림 카드를 띄웁니다.</div>
-              </div>
+            <label style="display:flex;align-items:center;gap:10px;padding:6px 4px 8px;cursor:pointer;">
+              <input type="checkbox" id="pushPopupCheck" ${prefs.popup ? "checked" : ""} />
+              <span style="font-size:13px;font-weight:700;">팝업 알림</span>
             </label>
 
-            <label style="display:flex;align-items:flex-start;gap:10px;padding:8px 4px;cursor:pointer;border-top:1px solid #f7e6ec;">
-              <input type="radio" name="pushDisplayMode" value="topbar" ${prefs.displayMode === "topbar" ? "checked" : ""} style="margin-top:3px;" />
-              <div>
-                <div style="font-size:13.5px;font-weight:700;">상단바 알림</div>
-                <div style="font-size:12px;color:var(--text-sub);">화면 맨 위에 작은 알림 바를 표시합니다.</div>
-              </div>
-            </label>
-
-            <p class="helper-note">알림 문구: Eunyo Archive 새 글 도착<br />앱 밖에서 받는 알림의 표시 위치는 기기 설정에 따라 달라질 수 있습니다.</p>
-
-            <label style="display:flex;align-items:center;gap:10px;padding:10px 4px 6px;cursor:pointer;border-top:1px solid #f7e6ec;">
+            <label style="display:flex;align-items:center;gap:10px;padding:10px 4px 8px;cursor:pointer;border-top:1px solid #f7e6ec;">
               <input type="checkbox" id="pushShowBadgeCheck" ${prefs.showBadge ? "checked" : ""} />
               <span style="font-size:13px;font-weight:700;">앱 아이콘 배지 표시</span>
             </label>
 
-            <label style="display:flex;align-items:center;gap:10px;padding:8px 4px 2px;cursor:pointer;border-top:1px solid #f7e6ec;">
+            <label style="display:flex;align-items:center;gap:10px;padding:10px 4px 2px;cursor:pointer;border-top:1px solid #f7e6ec;">
               <input type="checkbox" id="pushSilentModeCheck" ${prefs.silentMode ? "checked" : ""} />
               <span style="font-size:13px;font-weight:700;">무음 알림</span>
             </label>
@@ -3806,7 +3822,8 @@
       });
 
       const collectFormPrefs = () => ({
-        displayMode: document.querySelector('input[name="pushDisplayMode"]:checked')?.value || "popup",
+        displayMode: "popup",
+        popup: Boolean(document.getElementById("pushPopupCheck")?.checked),
         showBadge: Boolean(document.getElementById("pushShowBadgeCheck")?.checked),
         silentMode: Boolean(document.getElementById("pushSilentModeCheck")?.checked)
       });
