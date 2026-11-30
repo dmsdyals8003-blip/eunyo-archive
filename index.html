@@ -2056,6 +2056,17 @@
     }
     .thread-select-box.on { background: var(--pink-deep); border-color: var(--pink-deep); }
     .thread-item.selected { background: var(--pink-tint); border-color: var(--pink-primary); }
+    /* 아이폰(iOS): 글자 크기가 16px보다 작은 입력창을 누르면 화면이 자동 확대되어 폭이 틀어지므로 16px로 맞춘다 */
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    html, body { max-width: 100%; overflow-x: hidden; }
+    @supports (-webkit-touch-callout: none) {
+      input, textarea, select,
+      .input-box, .thread-search, .composer-input, .notif-select,
+      .composer .composer-input, .thread-search:focus {
+        font-size: 16px !important;
+      }
+      .composer .composer-input { line-height: 22px; }
+    }
     </style>
 </head>
 <body>
