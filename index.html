@@ -2020,6 +2020,42 @@
     .bgm-shuffle { opacity: .4; }
     .bgm-shuffle.on { opacity: 1; }
     #bgmPanel .bgm-controls #bgmShuffleBtn { font-size: 18px; }
+    /* 타래 선택 삭제 */
+    .thread-select-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 12px;
+      background: var(--pink-tint);
+      border: 1px solid #f3cbd8;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--pink-deep);
+    }
+    .thread-select-bar.hidden { display: none; }
+    .thread-select-actions { display: inline-flex; gap: 5px; flex-shrink: 0; }
+    .thread-select-actions button { font-size: 12px; padding: 4px 9px; white-space: nowrap; }
+    .thread-select-box {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      margin-right: 8px;
+      border: 2px solid var(--pink-primary);
+      border-radius: 6px;
+      background: #fff;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+    .thread-select-box.on { background: var(--pink-deep); border-color: var(--pink-deep); }
+    .thread-item.selected { background: var(--pink-tint); border-color: var(--pink-primary); }
     </style>
 </head>
 <body>
@@ -2223,6 +2259,15 @@
           </div>
           <div style="margin-top:6px;">
             <button type="button" id="threadSortBtn" class="btn-ghost" style="white-space:nowrap;font-size:12.5px;padding:5px 10px;" title="타래 정렬 방식 바꾸기">정렬: 첫 메시지 순</button>
+            <button type="button" id="threadSelectModeBtn" class="btn-ghost hidden" style="white-space:nowrap;font-size:12.5px;padding:5px 10px;margin-left:4px;" title="여러 타래를 골라 한 번에 삭제">선택 삭제</button>
+          </div>
+          <div id="threadSelectBar" class="thread-select-bar hidden">
+            <span id="threadSelectCount">0개 선택</span>
+            <span class="thread-select-actions">
+              <button type="button" id="threadSelectAllBtn" class="btn-ghost">전체 선택</button>
+              <button type="button" id="threadSelectDeleteBtn" class="btn-danger" disabled>삭제</button>
+              <button type="button" id="threadSelectCancelBtn" class="btn-ghost">취소</button>
+            </span>
           </div>
         </div>
         <div id="threadListScroll" class="thread-scroll"></div>
@@ -2385,6 +2430,9 @@
       viewPerspective: "A",
       threadFilter: "",
       threadSort: "first",
+      threadSelectMode: false,
+      selectedThreadIds: new Set(),
+      visibleThreadIds: [],
       notifMode: "popup",
       pushPrefs: { ...PUSH_PREFS_DEFAULT },
       pushVapidKey: "",
@@ -5015,6 +5063,8 @@
       state.activeThreadId = ch.threads[0]?.id || null;
       state.viewPerspective = "A";
       state.threadFilter = "";
+      state.threadSelectMode = false;
+      state.selectedThreadIds.clear();
       document.getElementById("threadSearchInput").value = "";
       const speakerBtn = document.getElementById("composerSpeakerBtn");
       if (speakerBtn) speakerBtn.dataset.speaker = "A";
@@ -5097,6 +5147,14 @@
         return th.messages.some((m) => (m.text || "").toLowerCase().includes(q));
       }));
 
+      // 관리자가 아니거나 없어진 타래는 선택 상태에서 정리
+      if (!state.isAdminAuthenticated) state.threadSelectMode = false;
+      const existingIds = new Set(ch.threads.map((t) => t.id));
+      state.selectedThreadIds.forEach((id) => { if (!existingIds.has(id)) state.selectedThreadIds.delete(id); });
+      state.visibleThreadIds = filtered.map((t) => t.id);
+      updateThreadSelectUi();
+      const selecting = state.threadSelectMode;
+
       if (!filtered.length) {
         listEl.innerHTML = `<div class="empty-state">표시할 타래가 없습니다.</div>`;
         return;
@@ -5105,7 +5163,8 @@
       filtered.forEach((th) => {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "thread-item" + (th.id === state.activeThreadId ? " active" : "");
+        const isSelected = selecting && state.selectedThreadIds.has(th.id);
+        btn.className = "thread-item" + (!selecting && th.id === state.activeThreadId ? " active" : "") + (isSelected ? " selected" : "");
 
         const top = document.createElement("div");
         top.className = "thread-item-top";
@@ -5113,6 +5172,14 @@
         const title = document.createElement("div");
         title.className = "thread-item-title";
         title.textContent = th.title || "제목 없는 타래";
+        if (selecting) {
+          const box = document.createElement("span");
+          box.className = "thread-select-box" + (isSelected ? " on" : "");
+          box.setAttribute("role", "checkbox");
+          box.setAttribute("aria-checked", String(isSelected));
+          box.textContent = isSelected ? "✓" : "";
+          title.prepend(box);
+        }
 
         const count = document.createElement("span");
         count.className = "thread-count";
@@ -5161,7 +5228,7 @@
           openEditThreadTitleModal(ch.id, th.id);
         });
         metaBtns.appendChild(editThreadBtn);
-        metaRow.appendChild(metaBtns);
+        if (!selecting) metaRow.appendChild(metaBtns);
 
         if (state.isAdminAuthenticated) {
           const delThreadBtn = document.createElement("button");
@@ -5181,6 +5248,14 @@
         btn.appendChild(metaRow);
 
         btn.addEventListener("click", () => {
+          if (state.threadSelectMode) {
+            if (state.selectedThreadIds.has(th.id)) state.selectedThreadIds.delete(th.id);
+            else state.selectedThreadIds.add(th.id);
+            const keepTop = listEl.scrollTop;
+            renderThreadList();
+            listEl.scrollTop = keepTop;
+            return;
+          }
           state.activeThreadId = th.id;
           renderThreadList();
           renderMessages(null, true);
@@ -5822,6 +5897,82 @@
           if (saveBtn) saveBtn.click();
         });
       }, 30);
+    }
+
+    // ---- 타래 여러 개 선택 삭제 (관리자 전용) ----
+    function updateThreadSelectUi() {
+      const modeBtn = document.getElementById("threadSelectModeBtn");
+      const bar = document.getElementById("threadSelectBar");
+      if (!modeBtn || !bar) return;
+      modeBtn.classList.toggle("hidden", !state.isAdminAuthenticated || state.threadSelectMode);
+      bar.classList.toggle("hidden", !state.threadSelectMode);
+      const n = state.selectedThreadIds.size;
+      const countEl = document.getElementById("threadSelectCount");
+      if (countEl) countEl.textContent = `${n}개 선택`;
+      const delBtn = document.getElementById("threadSelectDeleteBtn");
+      if (delBtn) { delBtn.disabled = n === 0; delBtn.textContent = n ? `삭제 (${n})` : "삭제"; }
+      const allBtn = document.getElementById("threadSelectAllBtn");
+      if (allBtn) {
+        const all = state.visibleThreadIds.length > 0 && state.visibleThreadIds.every((id) => state.selectedThreadIds.has(id));
+        allBtn.textContent = all ? "선택 해제" : "전체 선택";
+      }
+    }
+
+    function setThreadSelectMode(on) {
+      state.threadSelectMode = Boolean(on) && state.isAdminAuthenticated === true;
+      state.selectedThreadIds.clear();
+      renderThreadList();
+    }
+
+    function toggleSelectAllThreads() {
+      const ids = state.visibleThreadIds;
+      const all = ids.length > 0 && ids.every((id) => state.selectedThreadIds.has(id));
+      if (all) ids.forEach((id) => state.selectedThreadIds.delete(id));
+      else ids.forEach((id) => state.selectedThreadIds.add(id));
+      renderThreadList();
+    }
+
+    function confirmDeleteSelectedThreads() {
+      if (!state.isAdminAuthenticated) return;
+      const ch = getActiveChannel();
+      if (!ch) return;
+      const targets = ch.threads.filter((t) => state.selectedThreadIds.has(t.id));
+      if (!targets.length) return;
+      const totalMsgs = targets.reduce((sum, t) => sum + t.messages.length, 0);
+      const names = targets.slice(0, 5).map((t) => `<li>${escapeHtml(t.title || "제목 없는 타래")} <span style="color:var(--text-sub);">(${t.messages.length}개)</span></li>`).join("");
+      const more = targets.length > 5 ? `<li style="color:var(--text-sub);">…외 ${targets.length - 5}개</li>` : "";
+
+      openModal({
+        title: "선택한 타래 삭제",
+        bodyHtml: `<p class="panel-desc" style="margin-bottom:8px;">타래 <strong>${targets.length}개</strong>와 포함된 대화 <strong>${totalMsgs}개</strong>를 삭제합니다. 되돌릴 수 없어요.</p><ul style="margin:0 0 0 18px;padding:0;font-size:13px;line-height:1.7;">${names}${more}</ul>`,
+        footerButtons: [
+          { label: "취소", className: "btn-ghost", onClick: closeModal },
+          {
+            label: `${targets.length}개 삭제`,
+            className: "btn-danger",
+            onClick: async () => {
+              const ids = new Set(targets.map((t) => t.id));
+              ch.threads = ch.threads.filter((t) => !ids.has(t.id));
+              if (ids.has(state.activeThreadId)) {
+                state.activeThreadId = ch.threads[0]?.id || null;
+              }
+              state.threadSelectMode = false;
+              state.selectedThreadIds.clear();
+              closeModal();
+              renderThreadList();
+              renderMessages();
+              if (!state.activeThreadId) {
+                document.getElementById("view-channel").classList.remove("mobile-chat-open");
+              }
+              try {
+                await saveChannel(ch);
+              } catch (err) {
+                console.warn("타래 일괄 삭제 저장 중 오류:", err);
+              }
+            }
+          }
+        ]
+      });
     }
 
     function confirmDeleteThread(channelId, threadId, threadTitle) {
@@ -6521,6 +6672,11 @@
         renderThreadList();
         if (listEl) listEl.scrollTop = 0;
       });
+
+      document.getElementById("threadSelectModeBtn").addEventListener("click", () => setThreadSelectMode(true));
+      document.getElementById("threadSelectCancelBtn").addEventListener("click", () => setThreadSelectMode(false));
+      document.getElementById("threadSelectAllBtn").addEventListener("click", toggleSelectAllThreads);
+      document.getElementById("threadSelectDeleteBtn").addEventListener("click", confirmDeleteSelectedThreads);
 
       document.getElementById("newThreadBtn").addEventListener("click", openNewThreadModal);
       document.getElementById("mergeThreadsBtn")?.addEventListener("click", openMergeThreadsModal);
