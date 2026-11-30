@@ -1129,6 +1129,10 @@
       text-overflow: ellipsis;
     }
 
+    .speaker-toggle.locked {
+      cursor: default;
+    }
+
     .speaker-toggle.b {
       background: var(--bubble-b);
       border-color: var(--border-butter);
@@ -5247,7 +5251,7 @@
             const nextText = stripMentions(ta.value);
             if (!nextText) return;
             msg.text = nextText;
-            msg.speaker = speakerSel.value === "B" ? "B" : "A";
+            if (canPostAsBothSpeakers()) msg.speaker = speakerSel.value === "B" ? "B" : "A";
             msg.edited = true;
             await saveChannel(ch);
             renderThreadList();
@@ -5256,7 +5260,7 @@
 
           btnGroup.appendChild(cancelBtn);
           btnGroup.appendChild(saveBtn);
-          footer.appendChild(speakerSel);
+          if (canPostAsBothSpeakers()) footer.appendChild(speakerSel);
           footer.appendChild(btnGroup);
           editBox.appendChild(ta);
           editBox.appendChild(footer);
@@ -5483,10 +5487,21 @@
       return safe;
     }
 
+    // 관리자(관리자 계정 또는 관리자 모드)만 A/B 양쪽 캐릭터로 쓸 수 있고, 그 외 계정은 B 캐릭터로만 쓴다
+    function canPostAsBothSpeakers() {
+      return state.isAdminAuthenticated === true ||
+        Boolean(state.currentUser && state.currentUser.uid === ADMIN_ACCOUNT_UID);
+    }
+
     function updateComposerSpeakerButton() {
       const ch = getActiveChannel();
       const btn = document.getElementById("composerSpeakerBtn");
       if (!btn) return;
+      const locked = !canPostAsBothSpeakers();
+      if (locked) btn.dataset.speaker = "B";
+      btn.classList.toggle("locked", locked);
+      btn.setAttribute("aria-disabled", locked ? "true" : "false");
+      btn.title = locked ? "이 계정은 B 캐릭터로만 메시지를 보낼 수 있어요" : "클릭하여 작성할 채널 멤버(화자) 전환";
       const side = btn.dataset.speaker || "A";
       const name = side === "B" ? (ch?.userB?.name || "유저 B") : (ch?.userA?.name || "유저 A");
       btn.textContent = `화자: ${name}`;
@@ -5805,7 +5820,7 @@
           <div class="field-group">
             <label class="field-label" for="newThreadSpeakerSelect">첫 메시지 화자</label>
             <select id="newThreadSpeakerSelect" class="input-box">
-              <option value="A">${escapeHtml(ch.userA.name)}</option>
+              ${canPostAsBothSpeakers() ? `<option value="A">${escapeHtml(ch.userA.name)}</option>` : ""}
               <option value="B">${escapeHtml(ch.userB.name)}</option>
             </select>
           </div>
@@ -5822,7 +5837,9 @@
             onClick: async () => {
               const rawMsg = stripMentions(document.getElementById("newThreadFirstMsg").value);
               const titleInput = document.getElementById("newThreadTitleInput").value.trim();
-              const speaker = document.getElementById("newThreadSpeakerSelect").value === "B" ? "B" : "A";
+              const speaker = !canPostAsBothSpeakers()
+                ? "B"
+                : (document.getElementById("newThreadSpeakerSelect").value === "B" ? "B" : "A");
               const nowIso = new Date().toISOString();
 
               const autoTitle =
@@ -6507,6 +6524,11 @@
       });
 
       document.getElementById("composerSpeakerBtn").addEventListener("click", (e) => {
+        if (!canPostAsBothSpeakers()) {
+          e.currentTarget.dataset.speaker = "B";
+          updateComposerSpeakerButton();
+          return;
+        }
         const cur = e.currentTarget.dataset.speaker || "A";
         e.currentTarget.dataset.speaker = cur === "A" ? "B" : "A";
         updateComposerSpeakerButton();
@@ -6659,7 +6681,9 @@
         }
 
         try {
-          const speaker = document.getElementById("composerSpeakerBtn").dataset.speaker === "B" ? "B" : "A";
+          const speaker = !canPostAsBothSpeakers()
+            ? "B"
+            : (document.getElementById("composerSpeakerBtn").dataset.speaker === "B" ? "B" : "A");
           const newMsg = {
             id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             speaker,
