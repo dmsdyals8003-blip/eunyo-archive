@@ -2140,7 +2140,7 @@
         <div>
           <h2 class="panel-title">두 유저 아카이브로 대화 채널 생성</h2>
           <p class="panel-desc" style="margin-bottom:12px;">
-            마스토돈 아카이브(.zip) 또는 압축 해제된 아카이브 폴더를 올리면 이름과 프로필 이미지를 자동으로 등록합니다. 생성 후에도 언제든 수동 변경할 수 있으며, 본문의 @아이디 태그는 자동으로 제거됩니다.
+            마스토돈 또는 트위터(X) 아카이브(.zip) 또는 압축 해제된 아카이브 폴더를 올리면 이름과 프로필 이미지를 자동으로 등록합니다. 생성 후에도 언제든 수동 변경할 수 있으며, 본문의 @아이디 태그는 자동으로 제거됩니다.
           </p>
         </div>
         <button type="button" class="btn-ghost panel-collapse-btn" data-target="createChannelPanelBody" style="white-space:nowrap;">접기</button>
@@ -4386,6 +4386,15 @@
       const zip = await JSZip.loadAsync(file);
       const entries = Object.values(zip.files).filter((f) => !f.dir);
 
+      if (isTwitterArchivePaths(entries.map((e) => e.name))) {
+        const twFiles = entries.map((entry) => ({
+          path: entry.name,
+          readText: () => entry.async("string"),
+          readDataUrl: async () => `data:${mimeFromPath(entry.name)};base64,${await entry.async("base64")}`
+        }));
+        return buildTwitterUserFromFiles(twFiles, file.name);
+      }
+
       let actorObj = null;
       let outboxObj = null;
       const imageMap = new Map();
@@ -4421,6 +4430,16 @@
 
     async function extractArchiveDataFromFolder(fileList) {
       const files = Array.from(fileList || []);
+
+      if (isTwitterArchivePaths(files.map((f) => f.webkitRelativePath || f.name || ""))) {
+        const twFiles = files.map((f) => ({
+          path: f.webkitRelativePath || f.name || "",
+          readText: () => readFileAsText(f),
+          readDataUrl: () => readFileAsDataUrl(f)
+        }));
+        const root = files[0]?.webkitRelativePath?.split("/")[0] || "아카이브 폴더";
+        return buildTwitterUserFromFiles(twFiles, root);
+      }
       let actorObj = null;
       let outboxObj = null;
       const imageMap = new Map();
@@ -4636,7 +4655,7 @@
 
     function buildParsedUserFromSources(actorObj, outboxObj, imageMap, sourceLabel) {
       if (!outboxObj) {
-        throw new Error("outbox.json 파일을 찾을 수 없습니다. 마스토돈 아카이브인지 확인해 주세요.");
+        throw new Error("outbox.json(마스토돈) 또는 tweets.js(트위터)를 찾을 수 없습니다. 올바른 아카이브인지 확인해 주세요.");
       }
       const handle = extractHandleFromActor(actorObj);
       const displayName =
@@ -4653,6 +4672,164 @@
         posts,
         sourceLabel
       };
+    }
+
+    // =========================================================================
+    // 4-2. 트위터(X) 아카이브 파서: data/tweets.js, account.js, profile.js + tweets_media 이미지
+    // 결과는 마스토돈 파서와 같은 형식이라 이후 대화 추출 과정을 그대로 쓴다.
+    // =========================================================================
+    function parseYtdJs(text) {
+      const m = /^\s*window\.YTD\.[\w.]+\s*=\s*/.exec(text);
+      const body = (m ? text.slice(m[0].length) : text).trim().replace(/;\s*$/, "");
+      return JSON.parse(body);
+    }
+
+    function parseTwitterDate(str) {
+      const m = /^\w{3} (\w{3}) (\d{1,2}) (\d{2}):(\d{2}):(\d{2}) ([+-])(\d{2})(\d{2}) (\d{4})$/.exec(String(str || "").trim());
+      if (!m) {
+        const t = Date.parse(str);
+        return Number.isFinite(t) ? new Date(t).toISOString() : new Date().toISOString();
+      }
+      const months = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+      const utc = Date.UTC(Number(m[9]), months[m[1]], Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]));
+      const offsetMin = (m[6] === "-" ? -1 : 1) * (Number(m[7]) * 60 + Number(m[8]));
+      return new Date(utc - offsetMin * 60000).toISOString();
+    }
+
+    function decodeBasicEntities(text) {
+      return String(text || "")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, "&");
+    }
+
+    function isTwitterArchivePaths(paths) {
+      const bases = paths.map((p) => p.replace(/\\/g, "/").split("/").pop().toLowerCase());
+      const hasOutbox = bases.includes("outbox.json");
+      const hasTweets = bases.some((b) => /^tweets(-part\d+)?\.js$/.test(b));
+      return !hasOutbox && hasTweets;
+    }
+
+    // files: [{ path, readText(), readDataUrl() }]
+    async function buildTwitterUserFromFiles(files, sourceLabel) {
+      const baseOf = (f) => f.path.replace(/\\/g, "/").split("/").pop().toLowerCase();
+      const tweetFiles = files.filter((f) => /^tweets(-part\d+)?\.js$/.test(baseOf(f)));
+      if (!tweetFiles.length) {
+        throw new Error("tweets.js 파일을 찾을 수 없습니다. 트위터(X) 아카이브인지 확인해 주세요.");
+      }
+
+      let account = null;
+      const accountFile = files.find((f) => baseOf(f) === "account.js");
+      if (accountFile) {
+        try { account = (parseYtdJs(await accountFile.readText())[0] || {}).account || null; } catch (_) {}
+      }
+      let profile = null;
+      const profileFile = files.find((f) => baseOf(f) === "profile.js");
+      if (profileFile) {
+        try { profile = (parseYtdJs(await profileFile.readText())[0] || {}).profile || null; } catch (_) {}
+      }
+
+      const username = String(account?.username || "").replace(/^@+/, "").trim();
+      const handle = username.toLowerCase();
+      const displayName = String(account?.accountDisplayName || "").trim() || username || sourceLabel;
+
+      // 트윗 읽기
+      const rawTweets = [];
+      for (const f of tweetFiles) {
+        let arr = [];
+        try { arr = parseYtdJs(await f.readText()); } catch (_) { continue; }
+        for (const it of arr) if (it && it.tweet) rawTweets.push(it.tweet);
+      }
+
+      const mediaFiles = new Map();
+      for (const f of files) {
+        const norm = f.path.replace(/\\/g, "/").toLowerCase();
+        if (norm.includes("tweets_media/") || /\/tweet_media\//.test(norm)) {
+          mediaFiles.set(norm.split("/").pop(), f);
+        }
+      }
+
+      const posts = [];
+      const mediaJobs = []; // { post, file, priority }
+      for (const t of rawTweets) {
+        const id = String(t.id_str || t.id || "");
+        const fullText = String(t.full_text || t.text || "");
+        if (!id || /^RT @/.test(fullText)) continue; // 리트윗 제외
+
+        let text = fullText;
+        for (const u of (t.entities?.urls || [])) {
+          if (u?.url) text = text.split(u.url).join(u.expanded_url || "");
+        }
+        const mediaEntities = t.extended_entities?.media || t.entities?.media || [];
+        for (const m of mediaEntities) {
+          if (m?.url) text = text.split(m.url).join("");
+        }
+        text = decodeBasicEntities(stripMentions(text));
+
+        const mentions = new Set();
+        for (const um of (t.entities?.user_mentions || [])) {
+          const sn = String(um?.screen_name || "").toLowerCase();
+          if (sn) mentions.add(sn);
+        }
+        const replyScreen = String(t.in_reply_to_screen_name || "").toLowerCase();
+        if (replyScreen) mentions.add(replyScreen);
+        const inReplyTo = t.in_reply_to_status_id_str ? String(t.in_reply_to_status_id_str) : "";
+
+        const post = {
+          id,
+          originalUrl: username ? `https://x.com/${username}/status/${id}` : "",
+          authorHandle: handle,
+          published: parseTwitterDate(t.created_at),
+          inReplyTo,
+          cleanText: text,
+          spoilerText: "",
+          sensitive: t.possibly_sensitive === true,
+          images: [],
+          mentions: Array.from(mentions),
+          toList: []
+        };
+        posts.push(post);
+
+        // 이미지(사진)만 가져온다. 동영상은 제외.
+        for (const m of mediaEntities) {
+          if (!m || (m.type && m.type !== "photo")) continue;
+          const url = String(m.media_url_https || m.media_url || "");
+          const base = url.split("?")[0].split("/").pop().toLowerCase();
+          if (!base) continue;
+          const file = mediaFiles.get(`${id}-${base}`.toLowerCase());
+          if (file) mediaJobs.push({ post, file, priority: (inReplyTo || mentions.size) ? 0 : 1 });
+        }
+      }
+
+      // 사진은 답글·멘션이 있는 글부터 우선해서 읽고, 너무 많으면 상한(600장)까지만 읽는다
+      mediaJobs.sort((a, b) => a.priority - b.priority);
+      for (const job of mediaJobs.slice(0, 600)) {
+        try {
+          const dataUrl = await job.file.readDataUrl();
+          if (dataUrl) job.post.images.push(dataUrl);
+        } catch (_) {}
+      }
+
+      // 프로필 이미지
+      let avatarDataUrl = "";
+      const profileImgs = files.filter((f) => {
+        const norm = f.path.replace(/\\/g, "/").toLowerCase();
+        return norm.includes("profile_media/") && /\.(png|jpg|jpeg|webp|gif)$/.test(norm);
+      });
+      if (profileImgs.length) {
+        const lastSeg = (u) => String(u || "").split("?")[0].split("/").pop().toLowerCase();
+        const avatarBase = lastSeg(profile?.avatarMediaUrl);
+        const headerBase = lastSeg(profile?.headerMediaUrl);
+        let pick = avatarBase ? profileImgs.find((f) => baseOf(f).endsWith(avatarBase)) : null;
+        if (!pick) {
+          pick = profileImgs.find((f) => !headerBase || !baseOf(f).includes(headerBase)) || profileImgs[0];
+        }
+        try { avatarDataUrl = await pick.readDataUrl(); } catch (_) {}
+      }
+
+      return { name: displayName, handle, avatarDataUrl, posts, sourceLabel };
     }
 
     function postInvolvesTarget(post, targetUser, otherUserAllIds) {
@@ -6544,9 +6721,10 @@
           const f = e.target.files?.[0];
           if (!f) return;
           const errEl = document.getElementById("adminCreateMsg");
-          errEl.textContent = "";
+          errEl.textContent = "아카이브를 읽는 중입니다. 사진이 많으면 시간이 걸릴 수 있어요...";
           try {
             state.draftSlot[slotKey] = await extractArchiveDataFromZip(f);
+            errEl.textContent = "";
             updateDraftPreview(slotKey);
           } catch (err) {
             errEl.textContent = `유저 ${slotKey} ZIP 처리 실패: ${err.message}`;
@@ -6558,9 +6736,10 @@
           const files = e.target.files;
           if (!files || !files.length) return;
           const errEl = document.getElementById("adminCreateMsg");
-          errEl.textContent = "";
+          errEl.textContent = "아카이브를 읽는 중입니다. 사진이 많으면 시간이 걸릴 수 있어요...";
           try {
             state.draftSlot[slotKey] = await extractArchiveDataFromFolder(files);
+            errEl.textContent = "";
             updateDraftPreview(slotKey);
           } catch (err) {
             errEl.textContent = `유저 ${slotKey} 폴더 처리 실패: ${err.message}`;
