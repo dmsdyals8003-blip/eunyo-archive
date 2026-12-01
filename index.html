@@ -4379,11 +4379,40 @@
       return "image/png";
     }
 
+    // 일부 ZIP(예: 트위터(X) 아카이브)은 필요 없는 ZIP64 끝 정보가 붙어 있어 압축 해제 라이브러리가 "central dir" 오류를 낸다.
+    // 파일 내용은 그대로 두고, 그 끝 정보(76바이트)만 빼서 읽을 수 있게 만든다.
+    async function normalizeZip64Zip(file) {
+      try {
+        const size = file.size;
+        const tailLen = Math.min(size, 70000);
+        const tailStart = size - tailLen;
+        const buf = await file.slice(tailStart).arrayBuffer();
+        const dv = new DataView(buf);
+        let e = -1;
+        for (let i = tailLen - 22; i >= 0; i--) {
+          if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+        }
+        if (e < 20) return file;
+        const entries = dv.getUint16(e + 10, true);
+        const cdSize = dv.getUint32(e + 12, true);
+        const cdOff = dv.getUint32(e + 16, true);
+        if (entries === 0xFFFF || cdSize === 0xFFFFFFFF || cdOff === 0xFFFFFFFF) return file; // 실제로 ZIP64가 필요한 파일
+        const locPos = e - 20;
+        if (dv.getUint32(locPos, true) !== 0x07064b50) return file;
+        const z64Off = dv.getUint32(locPos + 8, true) + dv.getUint32(locPos + 12, true) * 4294967296;
+        const cdEnd = cdOff + cdSize;
+        if (z64Off !== cdEnd) return file;
+        return new Blob([file.slice(0, cdEnd), file.slice(tailStart + e)], { type: "application/zip" });
+      } catch (_) {
+        return file;
+      }
+    }
+
     async function extractArchiveDataFromZip(file) {
       if (!window.JSZip) {
         throw new Error("ZIP 압축 해제 라이브러리를 불러오지 못했습니다.");
       }
-      const zip = await JSZip.loadAsync(file);
+      const zip = await JSZip.loadAsync(await normalizeZip64Zip(file));
       const entries = Object.values(zip.files).filter((f) => !f.dir);
 
       if (isTwitterArchivePaths(entries.map((e) => e.name))) {
