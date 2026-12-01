@@ -4804,7 +4804,9 @@
     // =========================================================================
     // 5. 화면 전환 & 렌더링
     // =========================================================================
+    let lastMainView = "view-gate"; // 채널에 들어오기 직전의 메인 화면(첫 화면 또는 관리자 화면)
     function showView(viewId) {
+      if (viewId !== "view-channel") lastMainView = viewId;
       ["view-gate", "view-admin", "view-channel"].forEach((id) => {
         document.getElementById(id).classList.toggle("hidden", id !== viewId);
       });
@@ -7514,6 +7516,88 @@
     // =========================================================================
     // 8. Google Sites(iframe) 임베드 호환 보조
     // =========================================================================
+    // =========================================================================
+    // 뒤로가기: 모바일 [대화방 → 타래 목록 → 메인], PC [채널 → 메인]
+    // 브라우저/휴대폰의 뒤로가기(제스처·버튼)가 화면 단계를 한 칸씩 되돌린다.
+    // =========================================================================
+    (function setupBackNavigation() {
+      if (!window.history || typeof history.pushState !== "function") return;
+      const channelViewEl = document.getElementById("view-channel");
+      if (!channelViewEl) return;
+
+      const SID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      let histLevel = 0;
+      let internalNav = false;
+
+      // 0 = 메인(첫 화면/관리자 화면), 1 = 채널(타래 목록), 2 = 모바일 대화방
+      function domLevel() {
+        if (channelViewEl.classList.contains("hidden")) return 0;
+        if (window.innerWidth <= 780 && channelViewEl.classList.contains("mobile-chat-open")) return 2;
+        return 1;
+      }
+
+      try { history.replaceState({ lv: 0, s: SID }, ""); } catch (_) {}
+
+      function syncHistory() {
+        const d = domLevel();
+        if (d > histLevel) {
+          for (let l = histLevel + 1; l <= d; l++) {
+            try { history.pushState({ lv: l, s: SID }, ""); } catch (_) {}
+          }
+          histLevel = d;
+        } else if (d < histLevel) {
+          const diff = histLevel - d;
+          histLevel = d;
+          internalNav = true;
+          history.go(-diff);
+        }
+      }
+
+      new MutationObserver(syncHistory).observe(channelViewEl, { attributes: true, attributeFilter: ["class"] });
+
+      // 열려 있는 창(이미지 확대, 팝업 창, BGM 목록)이 있으면 먼저 닫는다
+      function closeTopOverlay() {
+        const lb = document.getElementById("imageLightbox");
+        if (lb && !lb.classList.contains("hidden")) { lb.classList.add("hidden"); return true; }
+        const modal = document.getElementById("modalBackdrop");
+        if (modal && !modal.classList.contains("hidden")) { modal.classList.add("hidden"); return true; }
+        const bgm = document.getElementById("bgmBackdrop");
+        if (bgm && !bgm.classList.contains("hidden")) { bgm.classList.add("hidden"); return true; }
+        return false;
+      }
+
+      window.addEventListener("popstate", (e) => {
+        const wasInternal = internalNav;
+        internalNav = false;
+        const st = e.state;
+        const target = st && st.s === SID && typeof st.lv === "number" ? st.lv : 0;
+
+        if (!wasInternal && closeTopOverlay()) {
+          // 창만 닫고 화면 단계는 그대로 둔다 (방금 뒤로 간 기록을 다시 채움)
+          try { history.pushState({ lv: histLevel, s: SID }, ""); } catch (_) {}
+          return;
+        }
+
+        histLevel = target;
+        const d = domLevel();
+        if (target < d) {
+          if (d === 2 && target <= 1) {
+            const listBtn = document.getElementById("mobileThreadListBtn");
+            if (listBtn) listBtn.click();
+          }
+          if (target === 0 && domLevel() > 0) {
+            state.activeChannelId = null;
+            state.activeThreadId = null;
+            const main = lastMainView === "view-admin" && state.isAdminAuthenticated ? "view-admin" : "view-gate";
+            showView(main);
+            if (main === "view-admin" && typeof renderAdminChannels === "function") renderAdminChannels();
+          }
+        }
+        // 화면과 기록 위치가 어긋났으면(앞으로가기 등) 기록을 화면에 맞춘다
+        syncHistory();
+      });
+    })();
+
     (function setupGoogleSitesEmbedSupport() {
       const isEmbedded = window.self !== window.top;
       document.documentElement.classList.add("eunyo-app-root");
