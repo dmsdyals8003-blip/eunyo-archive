@@ -2067,6 +2067,23 @@
       }
       .composer .composer-input { line-height: 22px; }
     }
+    .thread-unread-filter {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-sub);
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+      padding: 4px 8px;
+      border: 1px solid var(--border-soft);
+      border-radius: 999px;
+      background: var(--bg-surface);
+    }
+    .thread-unread-filter input { accent-color: var(--pink-deep); margin: 0; }
+    .thread-unread-filter:has(input:checked) { background: var(--pink-tint); border-color: var(--pink-primary); color: var(--pink-deep); }
     </style>
 </head>
 <body>
@@ -2268,7 +2285,11 @@
             <button type="button" id="newThreadBtn" class="btn-butter" style="white-space:nowrap;">+ 새 타래</button>
             <button type="button" id="toggleSidebarFoldBtn" class="btn-ghost" style="white-space:nowrap;" title="타래 목록 접기/펼치기">접기</button>
           </div>
-          <div style="margin-top:6px;">
+          <div style="margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+            <label class="thread-unread-filter" title="안 읽은 메시지가 있는 타래만 보기">
+              <input type="checkbox" id="threadUnreadOnlyCheck" />
+              <span id="threadUnreadOnlyLabel">안 읽은 타래만</span>
+            </label>
             <button type="button" id="threadSortBtn" class="btn-ghost" style="white-space:nowrap;font-size:12.5px;padding:5px 10px;" title="타래 정렬 방식 바꾸기">정렬: 첫 메시지 순</button>
             <button type="button" id="threadSelectModeBtn" class="btn-ghost hidden" style="white-space:nowrap;font-size:12.5px;padding:5px 10px;margin-left:4px;" title="여러 타래를 골라 한 번에 삭제">선택 삭제</button>
           </div>
@@ -2441,6 +2462,7 @@
       viewPerspective: "A",
       threadFilter: "",
       threadSort: "first",
+      onlyUnread: false,
       threadSelectMode: false,
       selectedThreadIds: new Set(),
       visibleThreadIds: [],
@@ -5353,6 +5375,18 @@
         .map((x) => x.th);
     }
 
+    // '안 읽은 타래만' 보기 (기기마다 저장)
+    const ONLY_UNREAD_KEY = "eunyo_only_unread";
+    function loadOnlyUnread() {
+      try { return localStorage.getItem(ONLY_UNREAD_KEY) === "1"; } catch (_) { return false; }
+    }
+    function updateUnreadOnlyUi(count) {
+      const check = document.getElementById("threadUnreadOnlyCheck");
+      const label = document.getElementById("threadUnreadOnlyLabel");
+      if (check) check.checked = state.onlyUnread;
+      if (label) label.textContent = count > 0 ? `안 읽은 타래만 (${count})` : "안 읽은 타래만";
+    }
+
     function renderThreadList() {
       const ch = getActiveChannel();
       const listEl = document.getElementById("threadListScroll");
@@ -5360,11 +5394,17 @@
       if (!ch) return;
 
       const q = (state.threadFilter || "").trim().toLowerCase();
-      const filtered = sortThreadsForList(ch.threads.filter((th) => {
+      // 안 읽은 타래 수(체크박스 옆 숫자)와 '안 읽은 타래만' 보기
+      const unreadThreadTotal = ch.threads.filter((th) => threadUnreadCount(ch, th) > 0).length;
+      const keepActiveId = isActiveThreadVisible() ? state.activeThreadId : null; // 지금 보고 있는 타래는 읽어도 목록에 남겨 둔다
+      const waitingReads = state.onlyUnread && !state.readsLoaded;
+      const filtered = waitingReads ? [] : sortThreadsForList(ch.threads.filter((th) => {
+        if (state.onlyUnread && threadUnreadCount(ch, th) === 0 && th.id !== keepActiveId) return false;
         if (!q) return true;
         if (th.title.toLowerCase().includes(q)) return true;
         return th.messages.some((m) => (m.text || "").toLowerCase().includes(q));
       }));
+      updateUnreadOnlyUi(unreadThreadTotal);
 
       // 관리자가 아니거나 없어진 타래는 선택 상태에서 정리
       if (!state.isAdminAuthenticated) state.threadSelectMode = false;
@@ -5375,7 +5415,12 @@
       const selecting = state.threadSelectMode;
 
       if (!filtered.length) {
-        listEl.innerHTML = `<div class="empty-state">표시할 타래가 없습니다.</div>`;
+        const emptyMsg = waitingReads
+          ? "안 읽은 메시지를 확인하는 중입니다..."
+          : state.onlyUnread && !q
+          ? "안 읽은 메시지가 있는 타래가 없습니다."
+          : "표시할 타래가 없습니다.";
+        listEl.innerHTML = `<div class="empty-state">${emptyMsg}</div>`;
         return;
       }
 
@@ -6881,6 +6926,15 @@
       document.getElementById("threadSearchInput").addEventListener("input", (e) => {
         state.threadFilter = e.target.value;
         renderThreadList();
+      });
+
+      state.onlyUnread = loadOnlyUnread();
+      document.getElementById("threadUnreadOnlyCheck").addEventListener("change", (e) => {
+        state.onlyUnread = e.target.checked;
+        try { localStorage.setItem(ONLY_UNREAD_KEY, state.onlyUnread ? "1" : "0"); } catch (_) {}
+        const listEl = document.getElementById("threadListScroll");
+        renderThreadList();
+        if (listEl) listEl.scrollTop = 0;
       });
 
       state.threadSort = loadThreadSort();
