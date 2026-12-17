@@ -2084,6 +2084,24 @@
     }
     .thread-unread-filter input { accent-color: var(--pink-deep); margin: 0; }
     .thread-unread-filter:has(input:checked) { background: var(--pink-tint); border-color: var(--pink-primary); color: var(--pink-deep); }
+    .my-channels { margin: 2px 0 12px; }
+    .my-channels.hidden { display: none; }
+    .my-channels-label { font-size: 12.5px; font-weight: 800; color: var(--text-sub); margin-bottom: 6px; }
+    .my-channels-label span { font-weight: 600; opacity: .75; }
+    .my-channel-list { display: grid; gap: 6px; }
+    .my-channel-btn {
+      width: 100%;
+      text-align: left;
+      padding: 10px 14px;
+      border-radius: 14px;
+      border: 1px solid #f3cbd8;
+      background: var(--pink-tint);
+      color: var(--text-main);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .my-channel-btn:hover { background: #fbd5e1; }
     </style>
 </head>
 <body>
@@ -2113,6 +2131,10 @@
             autocomplete="current-password"
             required
           />
+        </div>
+        <div id="myChannelsBox" class="my-channels hidden">
+          <div class="my-channels-label">이전에 입장한 채널 <span>(눌러서 바로 입장)</span></div>
+          <div id="myChannelList" class="my-channel-list"></div>
         </div>
         <button type="submit" class="btn-primary">채널 입장하기</button>
         <div id="gateErrorMsg" class="error-msg"></div>
@@ -2869,10 +2891,16 @@
       const memUnsub = fsDb.collection(MEMBERSHIP_COLLECTION).where("uid", "==", user.uid).onSnapshot(
         (qs) => {
           const ids = new Set();
+          const memList = [];
           qs.forEach((m) => {
             const cid = m.get("channelId");
-            if (cid) ids.add(String(cid));
+            if (cid) {
+              ids.add(String(cid));
+              memList.push({ id: m.id, channelId: String(cid), channelTitle: String(m.get("channelTitle") || ""), linkedAt: m.get("linkedAt") || null });
+            }
           });
+          state.memberships = memList;
+          renderMyChannels();
           for (const [id, un] of Array.from(docUnsubs.entries())) {
             if (!ids.has(id)) {
               try { un(); } catch (_) {}
@@ -7274,6 +7302,42 @@
         statusEl.textContent = "로그인하지 않음";
         btnLabel.textContent = "로그인 / 가입";
       }
+      renderMyChannels();
+    }
+
+    // 첫 화면: 이 계정으로 이전에 입장한 채널을 눌러서 바로 입장
+    function renderMyChannels() {
+      const box = document.getElementById("myChannelsBox");
+      const listEl = document.getElementById("myChannelList");
+      if (!box || !listEl) return;
+      const user = state.currentUser;
+      const mine = user && user.uid !== ADMIN_ACCOUNT_UID ? (state.memberships || []).filter((m) => m.channelId) : [];
+      const items = [];
+      for (const m of mine) {
+        const ch = (state.channels || []).find((c) => c.id === m.channelId);
+        if (!ch && state.channelsSynced) continue; // 삭제된 채널은 숨김
+        items.push({ id: m.channelId, title: (ch && ch.title) || m.channelTitle || "채널", loaded: Boolean(ch), at: m.linkedAt });
+      }
+      items.sort((a, b) => String(a.title).localeCompare(String(b.title), "ko"));
+      listEl.innerHTML = "";
+      box.classList.toggle("hidden", items.length === 0);
+      items.forEach((it) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "my-channel-btn";
+        btn.textContent = it.title;
+        btn.addEventListener("click", () => {
+          const errEl = document.getElementById("gateErrorMsg");
+          if (!state.channels.some((c) => c.id === it.id)) {
+            if (errEl) errEl.textContent = "채널을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.";
+            return;
+          }
+          if (errEl) errEl.textContent = "";
+          document.getElementById("channelPasswordInput").value = "";
+          enterChannel(it.id);
+        });
+        listEl.appendChild(btn);
+      });
     }
 
     async function syncPushDeviceUid(user) {
@@ -7442,6 +7506,7 @@
       try {
         if (snapshot && snapshot.metadata && snapshot.metadata.fromCache) return;
         state.channelsSynced = true;
+        renderMyChannels();
         ensureReadBaselines();
         refreshUnreadUi({ renderList: false });
       } catch (err) {
