@@ -926,6 +926,33 @@
       display: none;
     }
 
+    .message-area {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .scroll-top-btn {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      z-index: 5;
+      padding: 7px 13px;
+      border-radius: 999px;
+      border: 1px solid #f3cbd8;
+      background: rgba(255, 240, 245, 0.96);
+      color: var(--pink-deep);
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(207, 107, 137, .22);
+    }
+
+    .scroll-top-btn.hidden { display: none; }
+    .scroll-top-btn:hover { background: #fbd5e1; }
+
     .message-scroll {
       flex: 1 1 auto;
       min-height: 0;
@@ -2340,7 +2367,10 @@
           <button type="button" id="unfoldSidebarBtn" class="btn-butter" style="padding:5px 11px;font-size:11.5px;white-space:nowrap;">타래 목록 펼치기</button>
         </div>
 
-        <div id="messageScroll" class="message-scroll"></div>
+        <div class="message-area">
+          <div id="messageScroll" class="message-scroll"></div>
+          <button type="button" id="scrollTopBtn" class="scroll-top-btn hidden" aria-label="타래 맨 위(첫 메시지)로 이동" title="타래 맨 위(첫 메시지)로 이동">↑ 맨 위</button>
+        </div>
 
         <form id="chatComposerForm" class="composer" aria-label="채널 멤버 메시지 작성">
           <div id="composerPreviewBar" class="composer-preview-bar hidden"></div>
@@ -5589,7 +5619,15 @@
       });
     }
 
+    function updateScrollTopBtn() {
+      const el = document.getElementById("messageScroll");
+      const btn = document.getElementById("scrollTopBtn");
+      if (!el || !btn) return;
+      btn.classList.toggle("hidden", el.scrollTop < 240);
+    }
+
     function renderMessages(editingMessageId = null, forceScrollBottom = false) {
+      setTimeout(updateScrollTopBtn, 80);
       scheduleMarkRead();
       const ch = getActiveChannel();
       const th = getActiveThread();
@@ -7107,12 +7145,13 @@
         resizeComposerTextarea();
       });
 
-      composerInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-          e.preventDefault();
-          composerForm.requestSubmit();
-        }
+      const messageScrollEl = document.getElementById("messageScroll");
+      messageScrollEl.addEventListener("scroll", updateScrollTopBtn, { passive: true });
+      document.getElementById("scrollTopBtn").addEventListener("click", () => {
+        messageScrollEl.scrollTo({ top: 0, behavior: "smooth" });
       });
+
+      // Enter는 줄바꿈입니다. 메시지는 '메시지 추가' 버튼을 눌러야만 전송됩니다.
 
       const composerImageInput = document.getElementById("composerImageInput");
       const composerAttachBtn = document.getElementById("composerAttachBtn");
